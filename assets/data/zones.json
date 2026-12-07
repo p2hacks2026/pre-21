@@ -1,0 +1,291 @@
+{
+ "sample": true,
+ "description": "動作確認用のサンプル（架空の件数）。実データは tools/build_zones.py で国交省ロードキルデータから生成して差し替える。",
+ "period": "2019-2024",
+ "years": 6,
+ "hourWeights": [
+  1.3,
+  1.1,
+  0.9,
+  0.8,
+  1.0,
+  1.4,
+  1.2,
+  0.6,
+  0.4,
+  0.3,
+  0.3,
+  0.3,
+  0.3,
+  0.3,
+  0.4,
+  0.6,
+  1.1,
+  1.9,
+  2.2,
+  2.0,
+  1.7,
+  1.5,
+  1.4,
+  1.3
+ ],
+ "monthWeights": [
+  0.6,
+  0.5,
+  0.5,
+  0.6,
+  0.9,
+  1.0,
+  0.8,
+  0.8,
+  0.9,
+  1.7,
+  2.0,
+  1.4
+ ],
+ "zones": [
+  {
+   "id": "r44-kushirocho",
+   "name": "国道44号 釧路町付近",
+   "lat": 43.03,
+   "lon": 144.55,
+   "radiusM": 1000,
+   "kills": 28,
+   "traffic": null
+  },
+  {
+   "id": "r44-akkeshi",
+   "name": "国道44号 厚岸町付近",
+   "lat": 43.05,
+   "lon": 144.85,
+   "radiusM": 1000,
+   "kills": 41,
+   "traffic": null
+  },
+  {
+   "id": "r44-hamanaka",
+   "name": "国道44号 浜中町茶内付近",
+   "lat": 43.12,
+   "lon": 145.05,
+   "radiusM": 1000,
+   "kills": 35,
+   "traffic": null
+  },
+  {
+   "id": "r44-bettoga",
+   "name": "国道44号 根室市別当賀付近",
+   "lat": 43.2,
+   "lon": 145.3,
+   "radiusM": 1000,
+   "kills": 22,
+   "traffic": null
+  },
+  {
+   "id": "r38-urahoro",
+   "name": "国道38号 浦幌町付近",
+   "lat": 42.85,
+   "lon": 143.65,
+   "radiusM": 1000,
+   "kills": 18,
+   "traffic": null
+  },
+  {
+   "id": "r38-onbetsu",
+   "name": "国道38号 釧路市音別付近",
+   "lat": 42.9,
+   "lon": 143.88,
+   "radiusM": 1000,
+   "kills": 30,
+   "traffic": null
+  },
+  {
+   "id": "r38-shiranuka",
+   "name": "国道38号 白糠町付近",
+   "lat": 42.93,
+   "lon": 143.95,
+   "radiusM": 1000,
+   "kills": 24,
+   "traffic": null
+  },
+  {
+   "id": "r240-akan",
+   "name": "国道240号 釧路市阿寒付近",
+   "lat": 43.2,
+   "lon": 144.13,
+   "radiusM": 1000,
+   "kills": 26,
+   "traffic": null
+  },
+  {
+   "id": "r240-senpoku",
+   "name": "国道240号 釧北峠付近",
+   "lat": 43.53,
+   "lon": 144.05,
+   "radiusM": 1000,
+   "kills": 15,
+   "traffic": null
+  },
+  {
+   "id": "r241-ashoro",
+   "name": "国道241号 足寄峠付近",
+   "lat": 43.4,
+   "lon": 143.85,
+   "radiusM": 1000,
+   "kills": 20,
+   "traffic": null
+  },
+  {
+   "id": "r243-bihoro",
+   "name": "国道243号 美幌峠付近",
+   "lat": 43.63,
+   "lon": 144.25,
+   "radiusM": 1000,
+   "kills": 12,
+   "traffic": null
+  },
+  {
+   "id": "r391-shibecha",
+   "name": "国道391号 標茶町付近",
+   "lat": 43.35,
+   "lon": 144.6,
+   "radiusM": 1000,
+   "kills": 33,
+   "traffic": null
+  },
+  {
+   "id": "r272-nakashibetsu",
+   "name": "国道272号 中標津町付近",
+   "lat": 43.38,
+   "lon": 144.85,
+   "radiusM": 1000,
+   "kills": 27,
+   "traffic": null
+  },
+  {
+   "id": "r334-shari",
+   "name": "国道334号 斜里町付近",
+   "lat": 43.95,
+   "lon": 144.8,
+   "radiusM": 1000,
+   "kills": 19,
+   "traffic": null
+  },
+  {
+   "id": "r334-rausu",
+   "name": "国道334号 羅臼町付近",
+   "lat": 44.02,
+   "lon": 145.18,
+   "radiusM": 1000,
+   "kills": 9,
+   "traffic": null
+  },
+  {
+   "id": "r274-nissho",
+   "name": "国道274号 日勝峠付近",
+   "lat": 42.97,
+   "lon": 142.75,
+   "radiusM": 1000,
+   "kills": 21,
+   "traffic": null
+  },
+  {
+   "id": "r237-shimukappu",
+   "name": "国道237号 占冠村付近",
+   "lat": 43.02,
+   "lon": 142.4,
+   "radiusM": 1000,
+   "kills": 14,
+   "traffic": null
+  },
+  {
+   "id": "r336-ogon",
+   "name": "国道336号 広尾町黄金道路付近",
+   "lat": 42.2,
+   "lon": 143.32,
+   "radiusM": 1000,
+   "kills": 16,
+   "traffic": null
+  },
+  {
+   "id": "r336-taiki",
+   "name": "国道336号 大樹町付近",
+   "lat": 42.48,
+   "lon": 143.3,
+   "radiusM": 1000,
+   "kills": 11,
+   "traffic": null
+  },
+  {
+   "id": "r236-tenma",
+   "name": "国道236号 天馬街道付近",
+   "lat": 42.35,
+   "lon": 143.0,
+   "radiusM": 1000,
+   "kills": 13,
+   "traffic": null
+  },
+  {
+   "id": "r39-sekihoku",
+   "name": "国道39号 石北峠付近",
+   "lat": 43.67,
+   "lon": 143.05,
+   "radiusM": 1000,
+   "kills": 17,
+   "traffic": null
+  },
+  {
+   "id": "r39-rubeshibe",
+   "name": "国道39号 留辺蘂付近",
+   "lat": 43.77,
+   "lon": 143.45,
+   "radiusM": 1000,
+   "kills": 10,
+   "traffic": null
+  },
+  {
+   "id": "r242-honbetsu",
+   "name": "国道242号 本別町付近",
+   "lat": 43.12,
+   "lon": 143.62,
+   "radiusM": 1000,
+   "kills": 8,
+   "traffic": null
+  },
+  {
+   "id": "r453-shikotsu",
+   "name": "国道453号 支笏湖付近",
+   "lat": 42.8,
+   "lon": 141.33,
+   "radiusM": 1000,
+   "kills": 7,
+   "traffic": null
+  },
+  {
+   "id": "r230-nakayama",
+   "name": "国道230号 中山峠付近",
+   "lat": 42.85,
+   "lon": 141.1,
+   "radiusM": 1000,
+   "kills": 6,
+   "traffic": null
+  },
+  {
+   "id": "r40-otoineppu",
+   "name": "国道40号 音威子府村付近",
+   "lat": 44.85,
+   "lon": 142.2,
+   "radiusM": 1000,
+   "kills": 9,
+   "traffic": null
+  },
+  {
+   "id": "r238-oumu",
+   "name": "国道238号 雄武町付近",
+   "lat": 44.58,
+   "lon": 142.95,
+   "radiusM": 1000,
+   "kills": 12,
+   "traffic": null
+  }
+ ]
+}

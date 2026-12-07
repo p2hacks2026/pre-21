@@ -1,0 +1,88 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'approach_alerter.dart';
+import 'settings_store.dart' show formatKm;
+
+/// 通知音つきのローカル通知を出す (F1)。
+/// 画面が消えていても鳴るよう、OS の通知として出す (N2)。
+class AlertService {
+  final _plugin = FlutterLocalNotificationsPlugin();
+  int _nextId = 100;
+
+  static const _channelId = 'deer_alert';
+
+  static const _details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      _channelId,
+      'エゾシカ危険区域の接近',
+      channelDescription: '危険度の高い区域に近づいたときに通知音でお知らせします',
+      importance: Importance.max,
+      priority: Priority.high,
+      playSound: true,
+      enableVibration: true,
+      category: AndroidNotificationCategory.navigation,
+      ticker: 'エゾシカ注意',
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBanner: true,
+      presentList: true,
+      presentSound: true,
+      interruptionLevel: InterruptionLevel.active,
+    ),
+  );
+
+  Future<void> init() async {
+    await _plugin.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+          defaultPresentAlert: true,
+          defaultPresentBanner: true,
+          defaultPresentSound: true,
+        ),
+      ),
+    );
+  }
+
+  /// 通知の許可を求める。拒否されたら false。
+  Future<bool> requestPermission() async {
+    if (Platform.isAndroid) {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      return await android?.requestNotificationsPermission() ?? true;
+    }
+    if (Platform.isIOS) {
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+      return await ios?.requestPermissions(alert: true, sound: true) ?? false;
+    }
+    return true;
+  }
+
+  Future<void> notifyApproach(List<ZoneApproach> fresh) async {
+    if (fresh.isEmpty) return;
+    final first = fresh.first;
+    final km = first.distanceToEdgeM / 1000;
+    final where = km < 0.05 ? '区域内' : 'この先 約${formatKm(double.parse(km.toStringAsFixed(1)))}';
+    final more = fresh.length > 1 ? '（ほか${fresh.length - 1}区域）' : '';
+    await _plugin.show(
+      id: _nextId++,
+      title: 'エゾシカ注意：危険度 ${first.risk.level.label}',
+      body: '$where ${first.risk.zone.name}$more。速度を落として走行してください。',
+      notificationDetails: _details,
+    );
+  }
+
+  Future<void> test() => _plugin.show(
+        id: 1,
+        title: 'しかどこ：テスト通知',
+        body: '走行中はこの音でお知らせします。',
+        notificationDetails: _details,
+      );
+}
