@@ -44,15 +44,18 @@ score = 年あたりロードキル件数 × 時刻係数 × 月係数 × 気象
 
 `assets/data/zones.json` は**動作確認用のサンプル**（国道沿いのおおよその位置に架空の件数を置いたもの）。アプリ内にもその旨を表示している。
 
-国交省のロードキルデータが届いたら、次のスクリプトで差し替える（列名は実データに合わせる）。
+国交省のロードキルデータ（CSV）は `data/raw/` に置く（再配布できないため Git には含めない）。次のスクリプトでシカの記録だけを集計して差し替える。
 
 ```sh
-python3 tools/build_zones.py roadkill.csv \
-  --lat-col 緯度 --lon-col 経度 --time-col 発生日時 --route-col 路線名 \
-  --time-format "%Y/%m/%d %H:%M" --encoding cp932
+python tools/build_zones.py data/raw/20261112__.csv --encoding cp932 \
+  --filter 動物種=シカ --lat-col 緯度 --lon-col 経度 \
+  --year-col 年 --month-col 月 --hour-col 時間 \
+  --route-col 路線番号 --city-col 市町村
 ```
 
 発生地点を3次メッシュ（約1km四方）単位で集計する。メッシュの境界をまたぐ地点は別の区域として数えられる。
+
+このデータは発生時刻のほぼすべて（シカ 15,555件中 15,417件）が「不明」のため、時刻係数はすべて 1.0 になる（時刻のわかる行が1,000件未満のとき、スクリプトが自動でそうする）。
 
 ## 出典
 

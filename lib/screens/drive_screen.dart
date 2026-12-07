@@ -42,10 +42,6 @@ class DriveScreen extends StatelessWidget {
                               label: const Text('走行モードを開始', style: TextStyle(fontSize: 18)),
                             ),
                     ),
-                    if (m.error != null) ...[
-                      const SizedBox(height: 12),
-                      Text(m.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                    ],
                     const SizedBox(height: 16),
                     _InfoTile(
                       icon: Icons.social_distance,
@@ -87,7 +83,12 @@ class _StatusCard extends StatelessWidget {
     final Color bg;
     final String headline;
     final String sub;
-    if (!m.running) {
+    if (!m.running && m.error != null) {
+      // 開始できなかった・位置が取れず止まった。危険度の色と混同しない色にする
+      bg = Colors.blueGrey.shade800;
+      headline = '通知できません';
+      sub = m.error!;
+    } else if (!m.running) {
       bg = Colors.grey.shade600;
       headline = '停止中';
       sub = '走行前に「走行モードを開始」を押してください';
