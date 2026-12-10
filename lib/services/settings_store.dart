@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 通知距離の設定 (F2)。
+/// 通知距離 (F2) と表示モードの設定。
 class SettingsStore extends ChangeNotifier {
   SettingsStore._(this._prefs);
 
@@ -18,6 +18,16 @@ class SettingsStore extends ChangeNotifier {
   double get notifyDistanceKm => _prefs.getDouble(_key) ?? 5.0;
   double get notifyDistanceM => notifyDistanceKm * 1000;
   bool get isPreset => presetsKm.contains(notifyDistanceKm);
+
+  static const _darkKey = 'darkTheme';
+
+  /// 表示モード。初期値はダーク（夜間の運転でまぶしくないように）。
+  bool get darkTheme => _prefs.getBool(_darkKey) ?? true;
+
+  Future<void> setDarkTheme(bool dark) async {
+    await _prefs.setBool(_darkKey, dark);
+    notifyListeners();
+  }
 
   Future<void> setNotifyDistanceKm(double km) async {
     await _prefs.setDouble(_key, km.clamp(minKm, maxKm).toDouble());
