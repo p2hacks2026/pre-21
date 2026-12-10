@@ -1,9 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shikadoko/models/weather.dart';
 import 'package:shikadoko/models/zone_data.dart';
+import 'package:shikadoko/screens/heatmap_layer.dart';
 import 'package:shikadoko/services/approach_alerter.dart';
 import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
@@ -168,4 +172,32 @@ void main() {
       expect(z.lon, inInclusiveRange(b.west - eps, b.east + eps), reason: z.id);
     }
   });
+
+  for (final mode in HeatmapMode.values) {
+    testWidgets('ヒートマップ（${mode.name}）を描ける', (tester) async {
+      final j = jsonDecode(File('assets/data/zones.json').readAsStringSync());
+      final d = ZoneDataset.fromJson(j as Map<String, dynamic>);
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: FlutterMap(
+          options: const MapOptions(initialCenter: LatLng(43.4, 143.0), initialZoom: 6.3),
+          children: [
+            HeatmapLayer(
+              points: [
+                for (final z in d.zones)
+                  HeatPoint(LatLng(z.lat, z.lon),
+                      mode == HeatmapMode.density ? z.kills.toDouble() : (z.kills % 3).toDouble()),
+              ],
+              mode: mode,
+              colors: const [Color(0xFFF9A825), Color(0xFFEF6C00), Color(0xFFC62828)],
+              minRadiusM: 700,
+            ),
+          ],
+        ),
+      ));
+      await tester.pump();
+      expect(find.byType(HeatmapLayer), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

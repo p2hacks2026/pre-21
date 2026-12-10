@@ -5,12 +5,14 @@ import 'package:latlong2/latlong.dart';
 import '../models/zone_data.dart';
 import '../services/drive_monitor.dart';
 import '../services/risk_engine.dart';
+import 'heatmap_layer.dart';
 import 'help_screen.dart';
 import 'risk_style.dart';
 
 enum _MapView { risk, kills }
 
-/// 地図 (F5)。危険度（通知の基準）と、事故件数のヒートマップを切り替えて表示する。
+/// 地図 (F5)。危険度（通知の基準）と事故件数を切り替えて表示する。
+/// 縮小時はヒートマップ、拡大すると区域（約1km四方）ごとに表示する。
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key, required this.monitor});
 
@@ -23,7 +25,15 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   static const _hokkaido = LatLng(43.4, 143.0);
 
+  /// これ以上拡大したら、ヒートマップをやめて区域ごとに描く。
+  static const _detailZoom = 11.0;
+
   var _view = _MapView.risk;
+  var _detail = false;
+
+  late final List<HeatPoint> _killPoints = [
+    for (final z in monitor.data.zones) HeatPoint(LatLng(z.lat, z.lon), z.kills.toDouble()),
+  ];
 
   /// 件数は変わらないので、メッシュの四角形は一度だけ作る。
   late final List<Polygon> _killCells = [
@@ -42,6 +52,9 @@ class _MapScreenState extends State<MapScreen> {
 
   DriveMonitor get monitor => widget.monitor;
 
+  /// 「低」は数が多く地図が埋まるので描かない。
+  static final _shownLevels = RiskLevel.values.where((l) => l >= RiskLevel.medium).toList();
+
   void _openHelp() => Navigator.of(context).push(
         MaterialPageRoute<void>(builder: (_) => HelpScreen(data: monitor.data)),
       );
@@ -51,21 +64,47 @@ class _MapScreenState extends State<MapScreen> {
     return ListenableBuilder(
       listenable: monitor,
       builder: (context, _) {
-        // 「低」は数が多く地図が埋まるので描かない
         final risks = monitor.currentRisks().where((r) => r.level >= RiskLevel.medium).toList()
           ..sort((a, b) => a.score.compareTo(b.score)); // 危険な区域を上に描く
         final pos = monitor.position;
         return Stack(
           children: [
             FlutterMap(
-              options: const MapOptions(initialCenter: _hokkaido, initialZoom: 6.3),
+              options: MapOptions(
+                initialCenter: _hokkaido,
+                initialZoom: 6.3,
+                onPositionChanged: (camera, _) {
+                  final detail = camera.zoom >= _detailZoom;
+                  if (detail != _detail) setState(() => _detail = detail);
+                },
+              ),
               children: [
                 TileLayer(
                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.example.shikadoko',
                 ),
-                if (_view == _MapView.kills) PolygonLayer(polygons: _killCells),
-                if (_view == _MapView.risk) ...[
+                if (_view == _MapView.kills && !_detail)
+                  HeatmapLayer(
+                    points: _killPoints,
+                    mode: HeatmapMode.density,
+                    colors: [for (final (_, _, c) in killBins) c],
+                    minRadiusM: 700,
+                    minMax: 20,
+                  ),
+                if (_view == _MapView.kills && _detail) PolygonLayer(polygons: _killCells),
+                if (_view == _MapView.risk && !_detail)
+                  HeatmapLayer(
+                    points: [
+                      for (final r in risks)
+                        HeatPoint(LatLng(r.zone.lat, r.zone.lon), (r.level.rank - RiskLevel.medium.rank).toDouble()),
+                    ],
+                    mode: HeatmapMode.level,
+                    colors: [for (final l in _shownLevels) riskColor(l)],
+                    radiusPx: 14,
+                    minRadiusM: 700,
+                    opacity: 0.7,
+                  ),
+                if (_view == _MapView.risk && _detail) ...[
                   CircleLayer(circles: [
                     for (final r in risks)
                       CircleMarker(
@@ -167,10 +206,14 @@ class _MapScreenState extends State<MapScreen> {
         Wrap(
           spacing: 12,
           children: [
-            for (final l in RiskLevel.values.where((l) => l >= RiskLevel.medium))
+            for (final l in _shownLevels)
               _LegendItem(color: riskColor(l), label: l.label, icon: Icons.circle),
             Text('「高」以上で通知', style: Theme.of(context).textTheme.bodySmall),
           ],
+        ),
+        Text(
+          _detail ? '区域をタップすると内訳を表示' : '拡大すると区域ごとに表示',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
     );
@@ -181,16 +224,37 @@ class _MapScreenState extends State<MapScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'シカの事故件数（約1km四方ごと、${monitor.data.period.replaceAll('-', '〜')}年）',
+          'シカの事故件数（${_detail ? '約1km四方ごと、' : ''}${monitor.data.period.replaceAll('-', '〜')}年）',
           style: Theme.of(context).textTheme.labelLarge,
         ),
         const SizedBox(height: 4),
-        Wrap(
-          spacing: 12,
-          children: [
-            for (final (_, label, color) in killBins) _LegendItem(color: color, label: label),
-          ],
-        ),
+        if (_detail)
+          Wrap(
+            spacing: 12,
+            children: [
+              for (final (_, label, color) in killBins) _LegendItem(color: color, label: label),
+            ],
+          )
+        else ...[
+          Row(children: [
+            const Text('少ない'),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Container(
+                height: 10,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(5),
+                  gradient: LinearGradient(colors: [for (final (_, _, c) in killBins) c]),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Text('多い'),
+            const SizedBox(width: 8),
+          ]),
+          Text('表示中の範囲で比べた多さ。拡大すると区域ごとの件数を表示',
+              style: Theme.of(context).textTheme.bodySmall),
+        ],
       ],
     );
   }
