@@ -27,3 +27,20 @@ class SampleDataBanner extends StatelessWidget {
     );
   }
 }
+
+/// 件数ヒートマップの区分（集計期間中の件数）と色。危険度と混同しないよう青の濃淡にする。
+const killBins = <(int, String, Color)>[
+  (1, '1件', Color(0xFF84B9F3)),
+  (2, '2〜4件', Color(0xFF519CED)),
+  (5, '5〜9件', Color(0xFF257DE0)),
+  (10, '10〜19件', Color(0xFF1B64BE)),
+  (20, '20件以上', Color(0xFF0E3D7E)),
+];
+
+Color killColor(int kills) {
+  var color = killBins.first.$3;
+  for (final (from, _, c) in killBins) {
+    if (kills >= from) color = c;
+  }
+  return color;
+}

@@ -25,11 +25,14 @@ class SourcesScreen extends StatelessWidget {
             ),
           const _Source(
             title: 'ロードキルデータ',
-            body: '国土交通省 提供「国道のロードキルデータ」（北海道内、2019〜2024年）を加工して作成',
+            body: '国土交通省 提供「国道のロードキルデータ」（北海道内、2019〜2024年）のうち'
+                'シカ・一般国道の記録を加工して作成',
           ),
           const _Source(
             title: '交通量データ',
-            body: '国土交通省 交通量データ（請求中・未反映）',
+            body: '出典：国土交通省「令和3年度 全国道路・街路交通情勢調査 一般交通量調査 '
+                '箇所別基本表」（https://www.mlit.go.jp/road/census/r3/）\n'
+                '24時間交通量を、1台あたりの衝突しやすさの計算に使うため加工しています',
           ),
           const _Source(
             title: '気象データ',

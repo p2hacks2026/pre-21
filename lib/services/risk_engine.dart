@@ -22,36 +22,34 @@ class ZoneRisk {
     required this.zone,
     required this.score,
     required this.level,
-    required this.hourFactor,
     required this.monthFactor,
     required this.weatherFactor,
-    required this.trafficFactor,
   });
 
   final RiskZone zone;
+
+  /// 道内国道平均に対する倍率（季節・気象込み）。
   final double score;
   final RiskLevel level;
-  final double hourFactor;
   final double monthFactor;
   final double weatherFactor;
-  final double trafficFactor;
 }
 
 /// 危険度の判定 (F3)。
 ///
-/// score = 年あたりロードキル件数 × 時刻係数 × 月係数 × 気象係数 × 交通量係数
+/// score = 1台あたりの衝突しやすさ（道内国道平均に対する倍率）× 月係数 × 気象係数
 ///
-/// 時刻係数・月係数はロードキルデータの発生時刻から作った分布（平均 1.0）。
-/// 交通量係数はデータ請求中のため今は常に 1.0。
+/// 倍率は tools/build_zones.py が件数 ÷ 台キロから求める。時刻は元データの
+/// 発生時刻がほぼ記録されていないため使わない。
 class RiskEngine {
   const RiskEngine(this.data);
 
   final ZoneDataset data;
 
-  /// 区分のしきい値（score がこの値以上ならそのレベル）。
-  static const mediumAt = 1.0;
-  static const highAt = 3.0;
-  static const veryHighAt = 6.0;
+  /// 区分のしきい値（score がこの値以上ならそのレベル）。道内国道平均の何倍か。
+  static const mediumAt = 3.0;
+  static const highAt = 6.0;
+  static const veryHighAt = 12.0;
 
   static RiskLevel levelFor(double score) {
     if (score >= veryHighAt) return RiskLevel.veryHigh;
@@ -77,20 +75,15 @@ class RiskEngine {
   }
 
   ZoneRisk evaluate(RiskZone zone, DateTime now, WeatherSnapshot? weather) {
-    final perYear = zone.kills / (data.years <= 0 ? 1 : data.years);
-    final hour = data.hourWeights[now.hour];
     final month = data.monthWeights[now.month - 1];
     final wf = weatherFactor(weather);
-    const tf = 1.0; // TODO: 交通量データが届いたら zone.traffic から算出する
-    final score = perYear * hour * month * wf * tf;
+    final score = (zone.rateRatio ?? 0) * month * wf; // 交通量のない区域は通知しない
     return ZoneRisk(
       zone: zone,
       score: score,
       level: levelFor(score),
-      hourFactor: hour,
       monthFactor: month,
       weatherFactor: wf,
-      trafficFactor: tf,
     );
   }
 

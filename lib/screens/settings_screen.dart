@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/drive_monitor.dart';
 import '../services/settings_store.dart';
+import 'help_screen.dart';
 import 'sources_screen.dart';
 
 /// 設定画面：通知距離 (F2)、テスト通知、データの出典 (N6)。
@@ -108,6 +109,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   await widget.monitor.alerts.requestPermission();
                   await widget.monitor.alerts.test();
                 },
+              ),
+              ListTile(
+                leading: const Icon(Icons.help_outline),
+                title: const Text('危険度の決め方'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => HelpScreen(data: widget.monitor.data),
+                  ),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.source_outlined),

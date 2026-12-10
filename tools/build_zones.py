@@ -1,23 +1,36 @@
 #!/usr/bin/env python3
-"""国交省のロードキルデータ（CSV）から assets/data/zones.json を作る。
+"""国交省のロードキルデータと道路交通センサスから assets/data/zones.json を作る。
 
-発生地点を約1km四方の区域（3次メッシュ）にまとめ、区域ごとの件数と、
-全体の時刻別・月別の発生しやすさ（平均 1.0 に正規化）を出力する。
+    python3 tools/build_zones.py 発生状況_北海道.csv --census kasyo01.csv
 
-実データの列名はまだわからないので、列名は引数で指定する。例:
+入力
+- ロードキルデータ（国交省提供、北海道、CP932）。列名は実データのもの（緯度・経度・年・月・
+  動物種・道路種別・路線番号・市町村・交通調査基本区間番号）を前提にしている。
+- 令和3年度 道路交通センサス 一般交通量調査 箇所別基本表（北海道、kasyo01.csv、CP932）
+  https://www.mlit.go.jp/road/census/r3/
 
-    python3 tools/build_zones.py roadkill.csv \
-        --lat-col 緯度 --lon-col 経度 --time-col 発生日時 --route-col 路線名 \
-        --time-format "%Y/%m/%d %H:%M" --encoding cp932
+出力（区域 = JIS 3次メッシュ、約1km四方）
+- kills: 区域内のシカの件数（ヒートマップ用）
+- traffic: 区域内で件数の最も多い交通調査基本区間の24時間交通量（台/日）
+- rateRatio: 1台あたりの衝突しやすさの、道内国道平均に対する倍率（通知用）
+
+1台あたりの衝突しやすさ = 件数 ÷ 台キロ（交通量 × 365日 × 年数 × 1km）。
+区域内の道路延長は 1km とみなす。件数の少ない区域は値が大きくぶれるため、
+ガンマ・ポアソンの経験ベイズで道内平均に寄せる（prior 件分の平均値を足す）。
 
 標準ライブラリだけで動く。
 """
 import argparse
 import csv
 import json
-import math
 from collections import Counter, defaultdict
-from datetime import datetime
+
+SECTION = "交通調査基本区間番号"
+CENSUS_TRAFFIC = "２４時間自動車類交通量（上下合計）／合計（台）"
+CENSUS_LENGTH = "区間延長（ｋｍ）"
+CENSUS_ROAD_TYPE = "道路種別"
+CENSUS_NATIONAL = "3"  # 一般国道
+VKM = 1e8  # 率の単位：1億台キロあたり
 
 
 def mesh3(lat: float, lon: float) -> str:
@@ -34,81 +47,121 @@ def mesh3(lat: float, lon: float) -> str:
 
 
 def normalized(counts: list[float]) -> list[float]:
-    smoothed = [c + 1 for c in counts]  # 件数 0 の時間帯で係数が 0 にならないように
+    smoothed = [c + 1 for c in counts]  # 件数 0 の月で係数が 0 にならないように
     mean = sum(smoothed) / len(smoothed)
     return [round(c / mean, 3) for c in smoothed]
 
 
+def load_census(path: str, encoding: str) -> dict[str, tuple[float, float]]:
+    """一般国道の区間番号（11桁）→（24時間交通量, 区間延長km）。
+
+    センサスの区間番号は先頭の 0 が落ちた10桁なので11桁にそろえる。
+    """
+    out = {}
+    with open(path, encoding=encoding, newline="") as fp:
+        reader = csv.reader(fp)
+        header = next(reader)
+        i_traffic = header.index(CENSUS_TRAFFIC)
+        i_length = header.index(CENSUS_LENGTH)
+        i_type = header.index(CENSUS_ROAD_TYPE)
+        for row in reader:
+            if row[i_type] != CENSUS_NATIONAL or not row[i_traffic] or not row[i_length]:
+                continue
+            traffic, length = float(row[i_traffic]), float(row[i_length])
+            if traffic > 0 and length > 0:
+                out[row[0].zfill(11)] = (traffic, length)
+    return out
+
+
+def route_name(number: str) -> str:
+    return f"国道{int(number)}号" if number.isdigit() else "国道"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("csv")
+    ap.add_argument("csv", help="ロードキルデータ")
+    ap.add_argument("--census", required=True, help="センサス箇所別基本表（kasyo01.csv）")
     ap.add_argument("-o", "--out", default="assets/data/zones.json")
-    ap.add_argument("--lat-col", required=True)
-    ap.add_argument("--lon-col", required=True)
-    ap.add_argument("--time-col", required=True)
-    ap.add_argument("--route-col", help="路線名の列（区域名に使う）")
-    ap.add_argument("--time-format", default="%Y-%m-%d %H:%M")
-    ap.add_argument("--encoding", default="utf-8-sig")
-    ap.add_argument("--min-kills", type=int, default=2, help="これ未満の件数の区域は出力しない")
+    ap.add_argument("--encoding", default="cp932")
+    ap.add_argument("--species", default="シカ", help="動物種にこの文字を含む行だけ使う")
+    ap.add_argument("--road-type", default="一般国道", help="この道路種別の行だけ使う")
+    ap.add_argument("--prior", type=float, default=2.0, help="平均に寄せる強さ（件）")
     args = ap.parse_args()
 
-    cells: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    routes: dict[str, Counter] = defaultdict(Counter)
-    hours = [0.0] * 24
+    census = load_census(args.census, args.encoding)
+
+    points: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    sections: dict[str, Counter] = defaultdict(Counter)
+    names: dict[str, Counter] = defaultdict(Counter)
+    section_kills: Counter = Counter()
     months = [0.0] * 12
     years: set[int] = set()
-    skipped = 0
+    used = skipped = 0
 
     with open(args.csv, encoding=args.encoding, newline="") as fp:
         for row in csv.DictReader(fp):
+            if args.species not in row["動物種"] or row["道路種別"] != args.road_type:
+                continue
             try:
-                lat = float(row[args.lat_col])
-                lon = float(row[args.lon_col])
-                t = datetime.strptime(row[args.time_col].strip(), args.time_format)
-            except (KeyError, ValueError):
+                lat, lon = float(row["緯度"]), float(row["経度"])
+                year, month = int(row["年"]), int(row["月"])
+            except ValueError:
                 skipped += 1
                 continue
+            used += 1
             code = mesh3(lat, lon)
-            cells[code].append((lat, lon))
-            if args.route_col and row.get(args.route_col):
-                routes[code][row[args.route_col].strip()] += 1
-            hours[t.hour] += 1
-            months[t.month - 1] += 1
-            years.add(t.year)
+            points[code].append((lat, lon))
+            sec = row[SECTION].strip()
+            if sec in census:
+                sections[code][sec] += 1
+                section_kills[sec] += 1
+            names[code][f"{route_name(row['路線番号'].strip())} {row['市町村'].strip()}"] += 1
+            months[month - 1] += 1
+            years.add(year)
 
-    if not cells:
-        raise SystemExit("有効な行がありません。列名と --time-format を確認してください。")
+    if not points:
+        raise SystemExit("有効な行がありません。動物種・道路種別の指定を確認してください。")
+
+    n_years = max(years) - min(years) + 1
+    # 道内国道の平均（件/1億台キロ）：件数0の区間も含めた全区間で計算する
+    exposure = sum(t * 365 * n_years * length for t, length in census.values()) / VKM
+    baseline = sum(section_kills.values()) / exposure
 
     zones = []
-    for code, pts in sorted(cells.items(), key=lambda kv: -len(kv[1])):
-        if len(pts) < args.min_kills:
-            continue
-        lat = sum(p[0] for p in pts) / len(pts)
-        lon = sum(p[1] for p in pts) / len(pts)
-        route = routes[code].most_common(1)[0][0] if routes[code] else "区域"
+    for code, pts in sorted(points.items(), key=lambda kv: -len(kv[1])):
+        kills = len(pts)
+        traffic = ratio = None
+        if sections[code]:
+            traffic = census[sections[code].most_common(1)[0][0]][0]
+            e = traffic * 365 * n_years * 1.0 / VKM
+            rate = (kills + args.prior) / (e + args.prior / baseline)
+            ratio = round(rate / baseline, 3)
         zones.append({
             "id": code,
-            "name": f"{route}（メッシュ {code}）",
-            "lat": round(lat, 5),
-            "lon": round(lon, 5),
+            "name": names[code].most_common(1)[0][0],
+            "lat": round(sum(p[0] for p in pts) / kills, 5),
+            "lon": round(sum(p[1] for p in pts) / kills, 5),
             "radiusM": 700,  # 1km メッシュの外接円に近い値
-            "kills": len(pts),
-            "traffic": None,
+            "kills": kills,
+            "traffic": traffic,
+            "rateRatio": ratio,
         })
 
     data = {
         "sample": False,
-        "description": "国土交通省提供のロードキルデータを加工して作成",
+        "description": "国交省提供のロードキルデータ（シカ、一般国道）と令和3年度道路交通センサスを加工して作成",
         "period": f"{min(years)}-{max(years)}",
-        "years": max(years) - min(years) + 1,
-        "hourWeights": normalized(hours),
+        "years": n_years,
+        "baselineRate": round(baseline, 2),
         "monthWeights": normalized(months),
         "zones": zones,
     }
     with open(args.out, "w", encoding="utf-8") as fp:
-        json.dump(data, fp, ensure_ascii=False, indent=1)
-    total = sum(len(p) for p in cells.values())
-    print(f"{total}件 → {len(zones)}区域を {args.out} に出力（読めなかった行 {skipped}件）")
+        json.dump(data, fp, ensure_ascii=False, separators=(",", ":"))
+    no_traffic = sum(1 for z in zones if z["rateRatio"] is None)
+    print(f"{used}件 → {len(zones)}区域を {args.out} に出力"
+          f"（読めなかった行 {skipped}件、交通量なしの区域 {no_traffic}）")
+    print(f"道内国道平均 {baseline:.1f}件/1億台キロ（{min(years)}〜{max(years)}年）")
 
 
 if __name__ == "__main__":
