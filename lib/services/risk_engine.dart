@@ -24,6 +24,7 @@ class ZoneRisk {
     required this.level,
     required this.monthFactor,
     required this.weatherFactor,
+    this.timeFactor = 1.0,
   });
 
   final RiskZone zone;
@@ -33,18 +34,37 @@ class ZoneRisk {
   final RiskLevel level;
   final double monthFactor;
   final double weatherFactor;
+
+  /// 時間帯係数。根拠となるデータがそろうまでは常に 1.0。
+  final double timeFactor;
 }
 
 /// 危険度の判定 (F3)。
 ///
-/// score = 1台あたりの衝突しやすさ（道内国道平均に対する倍率）× 月係数 × 気象係数
+/// score = 1台あたりの衝突しやすさ（道内国道平均に対する倍率）× 月係数 × 気象係数 × 時間帯係数
 ///
-/// 倍率は tools/build_zones.py が件数 ÷ 台キロから求める。時刻は元データの
-/// 発生時刻がほぼ記録されていないため使わない。
+/// 倍率は tools/build_zones.py が件数 ÷ 台キロから求める。
+/// 時間帯係数は枠だけ用意している。元データの発生時刻がほぼ記録されておらず
+/// 根拠が足りないため、既定の係数表はすべて 1.0（＝時刻を使わない）。
 class RiskEngine {
-  const RiskEngine(this.data);
+  const RiskEngine(this.data, {this.hourlyFactors = defaultHourlyFactors});
 
   final ZoneDataset data;
+
+  /// 0〜23時の時間帯係数（長さ24）。根拠のある値が出るまでは差し替えない。
+  final List<double> hourlyFactors;
+
+  /// 既定の時間帯係数：すべて 1.0。
+  static const List<double> defaultHourlyFactors = [
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, //
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+  ];
+
+  /// 時間帯係数。表の長さが24でなければ 1.0 で判定を続ける。
+  double timeOfDayFactor(DateTime now) {
+    if (hourlyFactors.length != 24) return 1.0;
+    return hourlyFactors[now.hour];
+  }
 
   /// 区分のしきい値（score がこの値以上ならそのレベル）。道内国道平均の何倍か。
   static const mediumAt = 3.0;
@@ -77,13 +97,15 @@ class RiskEngine {
   ZoneRisk evaluate(RiskZone zone, DateTime now, WeatherSnapshot? weather) {
     final month = data.monthWeights[now.month - 1];
     final wf = weatherFactor(weather);
-    final score = (zone.rateRatio ?? 0) * month * wf; // 交通量のない区域は通知しない
+    final tf = timeOfDayFactor(now);
+    final score = (zone.rateRatio ?? 0) * month * wf * tf; // 交通量のない区域は通知しない
     return ZoneRisk(
       zone: zone,
       score: score,
       level: levelFor(score),
       monthFactor: month,
       weatherFactor: wf,
+      timeFactor: tf,
     );
   }
 

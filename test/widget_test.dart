@@ -57,6 +57,18 @@ void main() {
       expect(mar.level, RiskLevel.low);
     });
 
+    test('時間帯係数は枠だけあり、既定では 1.0', () {
+      final e = RiskEngine(_dataset());
+      final z = e.data.zones.first;
+      expect(e.evaluate(z, DateTime(2026, 10, 1, 3), null).timeFactor, 1.0);
+      final night = [for (var h = 0; h < 24; h++) (h >= 19 || h < 7) ? 1.5 : 1.0];
+      final e2 = RiskEngine(_dataset(), hourlyFactors: night);
+      expect(e2.evaluate(z, DateTime(2026, 10, 1, 22), null).score, closeTo(4.0 * 2.0 * 1.5, 1e-9));
+      expect(e2.evaluate(z, DateTime(2026, 10, 1, 12), null).score, closeTo(4.0 * 2.0, 1e-9));
+      final bad = RiskEngine(_dataset(), hourlyFactors: const [2.0]);
+      expect(bad.evaluate(z, DateTime(2026, 10, 1, 22), null).timeFactor, 1.0);
+    });
+
     test('交通量のない区域は通知の対象にしない', () {
       final e = RiskEngine(_dataset(rateRatio: null));
       final r = e.evaluate(e.data.zones.first, DateTime(2026, 10, 1), null);
