@@ -9,14 +9,21 @@ import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
 import 'package:shikadoko/services/weather_service.dart';
 
-ZoneDataset _dataset({int kills = 60}) => ZoneDataset(
+ZoneDataset _dataset({double? rateRatio = 4.0}) => ZoneDataset(
       isSample: true,
       period: '2019-2024',
       years: 6,
-      hourWeights: List.generate(24, (h) => h == 18 ? 2.0 : 0.5),
-      monthWeights: List.generate(12, (m) => m == 10 ? 2.0 : 0.5),
+      baselineRate: 19.8,
+      monthWeights: List.generate(12, (m) => m == 9 ? 2.0 : 0.5),
       zones: [
-        RiskZone(id: 'a', name: 'A', lat: 43.0, lon: 144.0, radiusM: 1000, kills: kills),
+        RiskZone(
+            id: '64441234',
+            name: 'A',
+            lat: 43.0,
+            lon: 144.0,
+            radiusM: 700,
+            kills: 10,
+            rateRatio: rateRatio),
       ],
     );
 
@@ -31,16 +38,32 @@ WeatherSnapshot _weather({double? temp, double? precip, double? vis}) => Weather
 
 void main() {
   group('RiskEngine', () {
-    test('件数・時刻・月を掛け合わせる', () {
+    test('平均に対する倍率に月・気象を掛け、時刻は使わない', () {
       final e = RiskEngine(_dataset());
       final z = e.data.zones.first;
-      // 60件/6年 = 10/年
-      final dusk = e.evaluate(z, DateTime(2026, 11, 1, 18), null);
-      expect(dusk.score, closeTo(10 * 2.0 * 2.0, 1e-9));
-      expect(dusk.level, RiskLevel.veryHigh);
-      final noon = e.evaluate(z, DateTime(2026, 3, 1, 12), null);
-      expect(noon.score, closeTo(10 * 0.5 * 0.5, 1e-9));
-      expect(noon.level, RiskLevel.medium);
+      final oct = e.evaluate(z, DateTime(2026, 10, 1, 18), null);
+      expect(oct.score, closeTo(4.0 * 2.0, 1e-9));
+      expect(oct.level, RiskLevel.high);
+      final octNoon = e.evaluate(z, DateTime(2026, 10, 1, 12), null);
+      expect(octNoon.score, oct.score);
+      final snowyOct = e.evaluate(z, DateTime(2026, 10, 1), _weather(temp: -2, precip: 1));
+      expect(snowyOct.score, closeTo(4.0 * 2.0 * 1.3, 1e-9));
+      final mar = e.evaluate(z, DateTime(2026, 3, 1), null);
+      expect(mar.score, closeTo(4.0 * 0.5, 1e-9));
+      expect(mar.level, RiskLevel.low);
+    });
+
+    test('交通量のない区域は通知の対象にしない', () {
+      final e = RiskEngine(_dataset(rateRatio: null));
+      final r = e.evaluate(e.data.zones.first, DateTime(2026, 10, 1), null);
+      expect(r.level, RiskLevel.low);
+    });
+
+    test('しきい値は平均の3倍・6倍・12倍', () {
+      expect(RiskEngine.levelFor(2.99), RiskLevel.low);
+      expect(RiskEngine.levelFor(3), RiskLevel.medium);
+      expect(RiskEngine.levelFor(6), RiskLevel.high);
+      expect(RiskEngine.levelFor(12), RiskLevel.veryHigh);
     });
 
     test('気象が取れなくても判定できる (N5)', () {
@@ -65,10 +88,8 @@ void main() {
           zone: zone,
           score: 0,
           level: level,
-          hourFactor: 1,
           monthFactor: 1,
           weatherFactor: 1,
-          trafficFactor: 1,
         ),
         distanceToEdgeM: m,
       );
@@ -124,10 +145,27 @@ void main() {
     expect(w.condition, WeatherCondition.fog);
   });
 
-  test('同梱データが読める', () {
+  test('3次メッシュコードから範囲を求める', () {
+    // 札幌駅付近（43.0687, 141.3508）は 64414288
+    final b = MeshBounds.fromCode('64414288')!;
+    expect(b.south, closeTo(43.0667, 1e-3));
+    expect(b.west, closeTo(141.35, 1e-9));
+    expect(43.0687, inInclusiveRange(b.south, b.north));
+    expect(141.3508, inInclusiveRange(b.west, b.east));
+    expect(MeshBounds.fromCode('r44-kushiro'), isNull);
+  });
+
+  test('同梱データが読め、各区域のメッシュに中心点が入る', () {
     final j = jsonDecode(File('assets/data/zones.json').readAsStringSync());
     final d = ZoneDataset.fromJson(j as Map<String, dynamic>);
     expect(d.zones, isNotEmpty);
     expect(d.isSample, isFalse); // 国交省ロードキルデータから生成したもの
+    expect(d.baselineRate, isNotNull);
+    for (final z in d.zones) {
+      final b = MeshBounds.fromCode(z.id)!;
+      const eps = 1e-5; // 座標は小数5桁に丸めてある
+      expect(z.lat, inInclusiveRange(b.south - eps, b.north + eps), reason: z.id);
+      expect(z.lon, inInclusiveRange(b.west - eps, b.east + eps), reason: z.id);
+    }
   });
 }
