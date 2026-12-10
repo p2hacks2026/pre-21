@@ -435,3 +435,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Raw roadkill data (MLIT, provided on request; do not redistribute)
+/data/raw/*
+!/data/raw/.gitkeep

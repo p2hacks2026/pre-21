@@ -83,12 +83,12 @@ class DriveMonitor extends ChangeNotifier {
     }
 
     _alerter.reset();
+    // 前回の位置を残すと、取得できていないのに判定済みに見えるので消しておく
+    position = null;
+    approaches = const [];
     _sub = Geolocator.getPositionStream(locationSettings: _locationSettings()).listen(
       _onPosition,
-      onError: (Object e) {
-        error = '位置情報を取得できません：$e';
-        notifyListeners();
-      },
+      onError: _onLocationError,
     );
     _weatherTimer = Timer.periodic(weatherInterval, (_) => _refreshWeather());
     notifyListeners();
@@ -125,6 +125,9 @@ class DriveMonitor extends ChangeNotifier {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: distanceFilter,
+        // Google Play 開発者サービスの位置情報（Fused）ではなく GPS を直接使う。
+        // Fused は端末の「位置情報の精度」がオフだと位置情報が無効として失敗するため。
+        forceLocationManager: true,
         intervalDuration: const Duration(seconds: 5),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'しかどこ 走行モード',
@@ -157,6 +160,22 @@ class DriveMonitor extends ChangeNotifier {
     error = null;
     if (first) unawaited(_refreshWeather());
     _evaluate();
+  }
+
+  /// 位置が取れなくなったら走行モードを止める。動いているように見えて
+  /// 通知が鳴らない状態を避けるため。画面が消えていても気づけるよう通知も出す。
+  Future<void> _onLocationError(Object e) async {
+    if (!running) return;
+    debugPrint('position stream failed: $e');
+    error = switch (e) {
+      LocationServiceDisabledException() =>
+        '端末の位置情報がオフになったため、走行モードを止めました。オンにしてから、もう一度「走行モードを開始」を押してください',
+      PermissionDeniedException() =>
+        '位置情報の利用が許可されていないため、走行モードを止めました。設定アプリで許可してから、もう一度「走行モードを開始」を押してください',
+      _ => '位置情報を取得できなくなったため、走行モードを止めました。もう一度「走行モードを開始」を押してください',
+    };
+    await stop();
+    unawaited(alerts.notifyStopped());
   }
 
   void _onSettingsChanged() {

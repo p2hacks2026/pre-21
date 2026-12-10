@@ -79,6 +79,14 @@ class AlertService {
     );
   }
 
+  /// 走行モードが位置情報の問題で止まったことを知らせる。
+  Future<void> notifyStopped() => _plugin.show(
+        id: 2,
+        title: 'しかどこ：走行モードが止まりました',
+        body: '位置情報を取得できないため、危険区域への接近を通知できません。アプリを開いて確認してください。',
+        notificationDetails: _details,
+      );
+
   Future<void> test() => _plugin.show(
         id: 1,
         title: 'しかどこ：テスト通知',

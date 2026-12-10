@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """国交省のロードキルデータと道路交通センサスから assets/data/zones.json を作る。
 
-    python3 tools/build_zones.py 発生状況_北海道.csv --census kasyo01.csv
+    python3 tools/build_zones.py data/raw/20261112_発生状況_北海道.csv --census data/raw/kasyo01.csv
+
+元データは data/raw/ に置く（ロードキルデータは再配布できないため Git の対象外）。
 
 入力
 - ロードキルデータ（国交省提供、北海道、CP932）。列名は実データのもの（緯度・経度・年・月・
@@ -77,6 +79,11 @@ def route_name(number: str) -> str:
     return f"国道{int(number)}号" if number.isdigit() else "国道"
 
 
+def zone_name(route: str, city: str) -> str:
+    """区域名「国道44号 厚岸町付近」。"""
+    return f"{route_name(route)} {city}付近" if city else route_name(route)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("csv", help="ロードキルデータ")
@@ -115,7 +122,7 @@ def main() -> None:
             if sec in census:
                 sections[code][sec] += 1
                 section_kills[sec] += 1
-            names[code][f"{route_name(row['路線番号'].strip())} {row['市町村'].strip()}"] += 1
+            names[code][zone_name(row["路線番号"].strip(), row["市町村"].strip())] += 1
             months[month - 1] += 1
             years.add(year)
 

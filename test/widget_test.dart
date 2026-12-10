@@ -159,6 +159,7 @@ void main() {
     final j = jsonDecode(File('assets/data/zones.json').readAsStringSync());
     final d = ZoneDataset.fromJson(j as Map<String, dynamic>);
     expect(d.zones, isNotEmpty);
+    expect(d.isSample, isFalse); // 国交省ロードキルデータから生成したもの
     expect(d.baselineRate, isNotNull);
     for (final z in d.zones) {
       final b = MeshBounds.fromCode(z.id)!;

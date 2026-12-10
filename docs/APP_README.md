@@ -48,10 +48,10 @@ score = 1台あたりの衝突しやすさ（道内国道平均に対する倍�
 
 ## データ
 
-`assets/data/zones.json` は次のスクリプトで作る。
+`assets/data/zones.json` は次のスクリプトで作る。元データの CSV は `data/raw/` に置く（ロードキルデータは再配布できないため Git には含めない。センサスは下記 URL から取得する）。
 
 ```sh
-python3 tools/build_zones.py 20261112_発生状況_北海道.csv --census kasyo01.csv
+python3 tools/build_zones.py data/raw/20261112_発生状況_北海道.csv --census data/raw/kasyo01.csv
 ```
 
 - ロードキルデータ：国交省提供（北海道、2019〜2024年、CP932）。動物種に「シカ」を含み、道路種別が「一般国道」の行を使う
