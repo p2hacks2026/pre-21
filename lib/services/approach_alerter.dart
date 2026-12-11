@@ -10,40 +10,187 @@ class ZoneApproach {
   final double distanceToEdgeM;
 }
 
+/// 隣り合う危険区域をまとめた「危険区間」。
+///
+/// 渋滞案内が「この先◯km渋滞」と区間で1回だけ知らせるのと同じく、
+/// 通知は区域ごとではなく区間ごとに1回だけ出す。
+class DangerStretch {
+  DangerStretch(List<ZoneApproach> zones)
+    : zones = List.unmodifiable(
+        [...zones]..sort((x, y) => x.distanceToEdgeM.compareTo(y.distanceToEdgeM)),
+      );
+
+  /// 区間に含まれる区域（近い順）。
+  final List<ZoneApproach> zones;
+
+  /// いちばん近い区域。
+  ZoneApproach get nearest => zones.first;
+
+  /// 区間の縁までの距離（m）。区間内なら 0。
+  double get distanceToEdgeM => nearest.distanceToEdgeM;
+
+  /// 区間の中でいちばん高い危険度。
+  RiskLevel get level => zones.map((z) => z.risk.level).reduce((a, b) => b.rank > a.rank ? b : a);
+
+  /// 区間のおおよその長さ（m）。区域の中心どうしのいちばん遠い距離に、区域1つ分を足したもの。
+  late final double lengthM = () {
+    var span = 0.0;
+    for (var i = 0; i < zones.length; i++) {
+      final a = zones[i].risk.zone;
+      for (var j = i + 1; j < zones.length; j++) {
+        final b = zones[j].risk.zone;
+        final d = distanceMeters(a.lat, a.lon, b.lat, b.lon);
+        if (d > span) span = d;
+      }
+    }
+    return span + ApproachAlerter.zoneSizeM;
+  }();
+}
+
 /// 接近通知を出すかどうかを決める (F1)。
 ///
-/// 一度通知した区域は、通知距離より十分遠ざかるまで再通知しない。
-/// 区域の近くを走り続けても通知音が鳴り続けないようにするため。
+/// - 隣り合う危険区域は1つの「危険区間」にまとめ、区間ごとに1回だけ通知する。
+/// - 一度通知した区間は、通知距離より十分遠ざかるまで再通知しない。
+/// - 通知どうしは最短でも [update] の minInterval だけあける。ただし前回より
+///   危険度が高い区間に近づいたときは、[levelUpBypassesInterval] が true なら待たずに通知する。
+///   間隔をあけている間に近づいた区間は、間隔が過ぎた時点でまだ通知距離内なら通知する。
 class ApproachAlerter {
-  ApproachAlerter({this.minLevel = RiskLevel.high});
+  ApproachAlerter({
+    this.minLevel = RiskLevel.high,
+    this.linkDistanceM = defaultLinkDistanceM,
+    this.levelUpBypassesInterval = true,
+  });
 
   /// この危険度以上の区域だけ通知する。
   final RiskLevel minLevel;
 
-  final Set<String> _alerted = {};
+  /// 区域の中心どうしがこの距離以内なら同じ区間にまとめる（m）。
+  /// 約1kmメッシュで、斜め隣（約1.3km）と、1区域分の切れ目（約1.9km）までをつなぐ。
+  final double linkDistanceM;
+
+  /// 前回の通知より危険度が高い区間なら、通知の間隔を待たずに通知する。
+  final bool levelUpBypassesInterval;
+
+  static const defaultLinkDistanceM = 2000.0;
+
+  /// 区域1つ分の大きさ（m、3次メッシュの1辺のおよそ）。
+  static const zoneSizeM = 1000.0;
 
   /// 再通知を許可する距離 = 通知距離 × [rearmRatio] + [rearmMarginM]
   static const rearmRatio = 1.2;
   static const rearmMarginM = 300.0;
 
-  void reset() => _alerted.clear();
+  /// 通知済みの区域（区間のどれか1つでも入っていれば、その区間は通知済み）。
+  final Set<String> _alerted = {};
 
-  /// 今回新たに通知すべき区域を近い順に返す。
-  List<ZoneApproach> update(List<ZoneApproach> approaches, double notifyDistanceM) {
+  DateTime? lastAlertAt;
+  RiskLevel? lastAlertLevel;
+
+  /// 直近の [update] でまとめた危険区間（近い順）。
+  List<DangerStretch> stretches = const [];
+
+  void reset() {
+    _alerted.clear();
+    lastAlertAt = null;
+    lastAlertLevel = null;
+    stretches = const [];
+  }
+
+  /// 今回新たに通知すべき区間を近い順に返す。
+  List<DangerStretch> update(
+    List<ZoneApproach> approaches,
+    double notifyDistanceM, {
+    DateTime? now,
+    Duration minInterval = Duration.zero,
+  }) {
+    final t = now ?? DateTime.now();
     final rearmAt = notifyDistanceM * rearmRatio + rearmMarginM;
-    final fresh = <ZoneApproach>[];
-    for (final a in approaches) {
-      final id = a.risk.zone.id;
-      if (_alerted.contains(id)) {
-        if (a.distanceToEdgeM > rearmAt) _alerted.remove(id);
-        continue;
-      }
-      if (a.risk.level >= minLevel && a.distanceToEdgeM <= notifyDistanceM) {
-        _alerted.add(id);
-        fresh.add(a);
+
+    // 十分離れた区域は通知済みから外す
+    final distance = {for (final a in approaches) a.risk.zone.id: a.distanceToEdgeM};
+    _alerted.removeWhere((id) => (distance[id] ?? double.infinity) > rearmAt);
+
+    stretches = groupStretches([
+      for (final a in approaches)
+        if (a.risk.level >= minLevel) a,
+    ], linkDistanceM);
+
+    final pending = <DangerStretch>[];
+    for (final s in stretches) {
+      if (s.zones.any((z) => _alerted.contains(z.risk.zone.id))) {
+        // 通知済みの区間が先へ延びても、新しい区間として鳴らさない
+        _alerted.addAll(s.zones.map((z) => z.risk.zone.id));
+      } else if (s.distanceToEdgeM <= notifyDistanceM) {
+        pending.add(s);
       }
     }
-    fresh.sort((x, y) => x.distanceToEdgeM.compareTo(y.distanceToEdgeM));
+    if (pending.isEmpty) return const [];
+
+    final last = lastAlertAt;
+    final intervalPassed = last == null || t.difference(last) >= minInterval;
+    final fresh = intervalPassed
+        ? pending
+        : [
+            if (levelUpBypassesInterval)
+              for (final s in pending)
+                if (lastAlertLevel == null || s.level.rank > lastAlertLevel!.rank) s,
+          ];
+    if (fresh.isEmpty) return const []; // 間隔が過ぎるまで待つ
+
+    for (final s in fresh) {
+      _alerted.addAll(s.zones.map((z) => z.risk.zone.id));
+    }
+    lastAlertAt = t;
+    lastAlertLevel = fresh.map((s) => s.level).reduce((a, b) => b.rank > a.rank ? b : a);
     return fresh;
   }
+}
+
+/// 中心どうしが [linkDistanceM] 以内の区域をつなげて区間にまとめる（近い順）。
+List<DangerStretch> groupStretches(List<ZoneApproach> zones, double linkDistanceM) {
+  if (zones.isEmpty) return const [];
+  final parent = List<int>.generate(zones.length, (i) => i);
+  int find(int i) {
+    while (parent[i] != i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+
+  // 近くの区域だけを比べるよう、緯度経度の格子に振り分ける
+  const mPerDegLat = 111000.0;
+  final cellLat = (linkDistanceM < 1 ? 1.0 : linkDistanceM) / mPerDegLat;
+  final cellLon = cellLat * 1.5; // 北海道（緯度 42〜45度）では経度1度 ≒ 緯度1度 × 0.7
+  final grid = <(int, int), List<int>>{};
+  (int, int) cellOf(int i) {
+    final z = zones[i].risk.zone;
+    return ((z.lat / cellLat).floor(), (z.lon / cellLon).floor());
+  }
+
+  for (var i = 0; i < zones.length; i++) {
+    grid.putIfAbsent(cellOf(i), () => []).add(i);
+  }
+  for (var i = 0; i < zones.length; i++) {
+    final (cy, cx) = cellOf(i);
+    final a = zones[i].risk.zone;
+    for (var dy = -1; dy <= 1; dy++) {
+      for (var dx = -1; dx <= 1; dx++) {
+        for (final j in grid[(cy + dy, cx + dx)] ?? const <int>[]) {
+          if (j <= i) continue;
+          final b = zones[j].risk.zone;
+          if (distanceMeters(a.lat, a.lon, b.lat, b.lon) <= linkDistanceM) {
+            parent[find(j)] = find(i);
+          }
+        }
+      }
+    }
+  }
+
+  final groups = <int, List<ZoneApproach>>{};
+  for (var i = 0; i < zones.length; i++) {
+    groups.putIfAbsent(find(i), () => []).add(zones[i]);
+  }
+  return [for (final g in groups.values) DangerStretch(g)]
+    ..sort((x, y) => x.distanceToEdgeM.compareTo(y.distanceToEdgeM));
 }

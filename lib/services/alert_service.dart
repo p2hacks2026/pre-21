@@ -65,18 +65,24 @@ class AlertService {
     return true;
   }
 
-  Future<void> notifyApproach(List<ZoneApproach> fresh) async {
+  Future<void> notifyApproach(List<DangerStretch> fresh) async {
     if (fresh.isEmpty) return;
     final first = fresh.first;
-    final km = first.distanceToEdgeM / 1000;
-    final where = km < 0.05 ? '区域内' : 'この先 約${formatKm(double.parse(km.toStringAsFixed(1)))}';
-    final more = fresh.length > 1 ? '（ほか${fresh.length - 1}区域）' : '';
+    final more = fresh.length > 1 ? '（ほか${fresh.length - 1}区間）' : '';
     await _plugin.show(
       id: _nextId++,
-      title: 'エゾシカ注意：危険度 ${first.risk.level.label}',
-      body: '$where ${first.risk.zone.name}$more。速度を落として走行してください。',
+      title: 'エゾシカ注意：危険度 ${first.level.label}',
+      body: '${approachText(first)}$more。速度を落として走行してください。',
       notificationDetails: _details,
     );
+  }
+
+  /// 「この先 約2km、約5kmの危険区間（国道44号 厚岸町付近）」のような文。
+  static String approachText(DangerStretch s) {
+    String km(double m) => formatKm(double.parse((m / 1000).toStringAsFixed(1)));
+    final where = s.distanceToEdgeM < 50 ? '危険区間を走行中' : 'この先 約${km(s.distanceToEdgeM)}';
+    final length = s.zones.length > 1 ? '約${km(s.lengthM)}の危険区間' : '危険区域';
+    return '$where、$length（${s.nearest.risk.zone.name}）';
   }
 
   /// 走行モードが位置情報の問題で止まったことを知らせる。
