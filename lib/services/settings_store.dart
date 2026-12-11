@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 通知距離 (F2) と表示モードの設定。
+/// 通知距離 (F2)・通知の間隔・表示モードの設定。
 class SettingsStore extends ChangeNotifier {
   SettingsStore._(this._prefs);
 
@@ -18,6 +18,19 @@ class SettingsStore extends ChangeNotifier {
   double get notifyDistanceKm => _prefs.getDouble(_key) ?? 5.0;
   double get notifyDistanceM => notifyDistanceKm * 1000;
   bool get isPreset => presetsKm.contains(notifyDistanceKm);
+
+  /// 通知どうしの最短の間隔（分）の選択肢。0 は間隔をあけない。
+  static const intervalPresetsMin = [0, 1, 3, 5, 10];
+  static const defaultIntervalMin = 3;
+  static const _intervalKey = 'alertIntervalMin';
+
+  int get alertIntervalMin => _prefs.getInt(_intervalKey) ?? defaultIntervalMin;
+  Duration get alertInterval => Duration(minutes: alertIntervalMin);
+
+  Future<void> setAlertIntervalMin(int minutes) async {
+    await _prefs.setInt(_intervalKey, minutes.clamp(0, 60));
+    notifyListeners();
+  }
 
   static const _darkKey = 'darkTheme';
 

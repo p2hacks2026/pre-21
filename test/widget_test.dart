@@ -113,6 +113,93 @@ void main() {
       final a = ApproachAlerter();
       expect(a.update([at(100, level: RiskLevel.medium)], 5000), isEmpty);
     });
+
+    // 東西に並ぶ区域。経度 0.0125度 ≒ 1km（北緯43度）
+    ZoneApproach zone(String id, double lon, double m, {RiskLevel level = RiskLevel.high}) =>
+        ZoneApproach(
+          risk: ZoneRisk(
+            zone: RiskZone(
+              id: id,
+              name: id,
+              lat: 43.0,
+              lon: lon,
+              radiusM: 700,
+              kills: 1,
+              rateRatio: 8,
+            ),
+            score: 0,
+            level: level,
+            monthFactor: 1,
+            weatherFactor: 1,
+          ),
+          distanceToEdgeM: m,
+        );
+    final t0 = DateTime(2026, 10, 1, 18);
+
+    test('隣り合う区域は1つの区間として1回だけ通知する', () {
+      final a = ApproachAlerter();
+      final fresh = a.update(
+        [zone('a', 144.0, 4000), zone('b', 144.0125, 4900), zone('c', 144.025, 5800)],
+        5000,
+        now: t0,
+      );
+      expect(fresh, hasLength(1));
+      expect(fresh.first.zones, hasLength(3));
+      expect(fresh.first.lengthM, closeTo(3000, 100));
+      // 区間の先の区域に近づいても鳴らさない
+      expect(
+        a.update(
+          [zone('a', 144.0, 0), zone('b', 144.0125, 300), zone('c', 144.025, 1300)],
+          5000,
+          now: t0.add(const Duration(minutes: 1)),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('離れた区域は別の区間になる', () {
+      final s = groupStretches([zone('a', 144.0, 0), zone('b', 144.1, 0)], 2000);
+      expect(s, hasLength(2));
+    });
+
+    test('間隔があくまで待ち、まだ近ければそのあと通知する', () {
+      final a = ApproachAlerter();
+      const gap = Duration(minutes: 3);
+      expect(a.update([zone('a', 144.0, 1000)], 5000, now: t0, minInterval: gap), hasLength(1));
+      final far = zone('b', 144.1, 4000);
+      expect(
+        a.update(
+          [zone('a', 144.0, 0), far],
+          5000,
+          now: t0.add(const Duration(minutes: 1)),
+          minInterval: gap,
+        ),
+        isEmpty,
+      );
+      expect(
+        a.update(
+          [zone('a', 144.0, 2000), zone('b', 144.1, 2000)],
+          5000,
+          now: t0.add(const Duration(minutes: 3)),
+          minInterval: gap,
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('前回より危険度が高い区間は間隔を待たずに通知する', () {
+      const gap = Duration(minutes: 3);
+      final soon = t0.add(const Duration(minutes: 1));
+      final higher = zone('b', 144.1, 3000, level: RiskLevel.veryHigh);
+
+      final a = ApproachAlerter();
+      a.update([zone('a', 144.0, 1000)], 5000, now: t0, minInterval: gap);
+      expect(a.update([higher], 5000, now: soon, minInterval: gap), hasLength(1));
+
+      final strict = ApproachAlerter(levelUpBypassesInterval: false);
+      strict.update([zone('a', 144.0, 1000)], 5000, now: t0, minInterval: gap);
+      expect(strict.update([higher], 5000, now: soon, minInterval: gap), isEmpty);
+    });
   });
 
   test('距離計算', () {

@@ -45,6 +45,9 @@ class DriveMonitor extends ChangeNotifier {
   bool get running => _sub != null;
   Position? position;
   List<ZoneApproach> approaches = const [];
+
+  /// 危険度「高」以上の区域をまとめた危険区間（近い順）。走行画面の表示用。
+  List<DangerStretch> get stretches => _alerter.stretches;
   WeatherSnapshot? _lastWeather;
   String? weatherError;
   String? error;
@@ -194,7 +197,7 @@ class DriveMonitor extends ChangeNotifier {
   }
 
   void _onSettingsChanged() {
-    // 通知距離を変えたら、今いる場所で改めて判定し直す。表示モードの変更では何もしない
+    // 通知距離を変えたら、今いる場所で改めて判定し直す。通知の間隔や表示モードの変更では何もしない
     final km = settings.notifyDistanceKm;
     if (km == _lastDistanceKm) return;
     _lastDistanceKm = km;
@@ -216,10 +219,15 @@ class DriveMonitor extends ChangeNotifier {
               .toDouble(),
         ),
     ];
-    final fresh = _alerter.update(approaches, settings.notifyDistanceM);
+    final fresh = _alerter.update(
+      approaches,
+      settings.notifyDistanceM,
+      now: now,
+      minInterval: settings.alertInterval,
+    );
     if (fresh.isNotEmpty) {
       lastAlertAt = now;
-      lastAlertText = '${fresh.first.risk.zone.name}（危険度 ${fresh.first.risk.level.label}）';
+      lastAlertText = '${AlertService.approachText(fresh.first)}（危険度 ${fresh.first.level.label}）';
       unawaited(alerts.notifyApproach(fresh));
     }
     notifyListeners();
