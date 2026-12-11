@@ -137,9 +137,10 @@ class _DistancePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.shika;
-    final next = monitor.nextDanger;
+    final next = monitor.nextStretch;
     final String title;
     String? km;
+    var unit = 'km';
     final String note;
     if (monitor.position == null) {
       title = '現在地を取得中…';
@@ -148,13 +149,16 @@ class _DistancePanel extends StatelessWidget {
       title = '近くに危険区域はありません';
       note = '引き続き安全運転を心がけましょう。';
     } else if (next.distanceToEdgeM < 50) {
-      title = '危険区域を走行中';
-      note = '${next.risk.zone.name}（危険度 ${next.risk.level.label}）';
+      // 進行方向がまだわからないため（#22）、残りではなく区間全体の長さを出す
+      title = '危険区間を走行中';
+      km = _km(next.lengthM);
+      unit = 'km の区間';
+      note = '${next.nearest.risk.zone.name}（危険度 ${next.level.label}）';
     } else {
       title = '次の危険区域まで';
-      final d = next.distanceToEdgeM / 1000;
-      km = d < 10 ? d.toStringAsFixed(1) : d.round().toString();
-      note = '${next.risk.zone.name}（危険度 ${next.risk.level.label}）';
+      km = _km(next.distanceToEdgeM);
+      final length = next.zones.length > 1 ? '・約${_km(next.lengthM)}kmの区間' : '';
+      note = '${next.nearest.risk.zone.name}（危険度 ${next.level.label}$length）';
     }
     return MapPanel(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -177,7 +181,7 @@ class _DistancePanel extends StatelessWidget {
                   children: [
                     Text(km, style: const TextStyle(fontSize: 44, height: 1, fontWeight: FontWeight.w700)),
                     const SizedBox(width: 8),
-                    const Text('km', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+                    Text(unit, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
@@ -195,6 +199,11 @@ class _DistancePanel extends StatelessWidget {
       ),
     );
   }
+}
+
+String _km(double m) {
+  final d = m / 1000;
+  return d < 10 ? d.toStringAsFixed(1) : d.round().toString();
 }
 
 /// 通知距離内に危険区域があるときの警告。1km 以内は強い色にする。

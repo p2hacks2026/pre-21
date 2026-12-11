@@ -80,8 +80,21 @@ class ApproachAlerter {
   static const rearmRatio = 1.2;
   static const rearmMarginM = 300.0;
 
+  /// この距離（m）より近ければ区間の中にいるとみなす。
+  static const insideM = 50.0;
+
+  /// 区間のどの区域からもこの距離（m）より離れたら、区間を抜けたとみなす。
+  /// GPS の揺れで「抜けた」「入った」を繰り返さないよう、[insideM] より大きくする。
+  static const exitMarginM = 300.0;
+
   /// 通知済みの区域（区間のどれか1つでも入っていれば、その区間は通知済み）。
   final Set<String> _alerted = {};
+
+  /// 今いる（直前までいた）区間の区域。
+  Set<String> _insideIds = {};
+
+  /// 直近の [update] で危険区間を抜けたら true。
+  bool justExited = false;
 
   DateTime? lastAlertAt;
   RiskLevel? lastAlertLevel;
@@ -91,6 +104,8 @@ class ApproachAlerter {
 
   void reset() {
     _alerted.clear();
+    _insideIds = {};
+    justExited = false;
     lastAlertAt = null;
     lastAlertLevel = null;
     stretches = const [];
@@ -114,6 +129,8 @@ class ApproachAlerter {
       for (final a in approaches)
         if (a.risk.level >= minLevel) a,
     ], linkDistanceM);
+
+    _trackInside(distance);
 
     final pending = <DangerStretch>[];
     for (final s in stretches) {
@@ -144,6 +161,23 @@ class ApproachAlerter {
     lastAlertLevel = fresh.map((s) => s.level).reduce((a, b) => b.rank > a.rank ? b : a);
     return fresh;
   }
+
+  /// 今いる区間を覚えておき、そこから十分離れたら [justExited] を立てる。
+  void _trackInside(Map<String, double> distance) {
+    justExited = false;
+    final inside = stretches.where((s) => s.distanceToEdgeM < insideM).firstOrNull;
+    if (inside != null) {
+      _insideIds = {for (final z in inside.zones) z.risk.zone.id};
+    } else if (_insideIds.isNotEmpty &&
+        _insideIds.every((id) => (distance[id] ?? double.infinity) > exitMarginM)) {
+      _insideIds = {};
+      justExited = true;
+    }
+  }
+
+  /// 今いる危険区間。区間の外なら null。
+  DangerStretch? get currentStretch =>
+      stretches.where((s) => s.distanceToEdgeM < insideM).firstOrNull;
 }
 
 /// 中心どうしが [linkDistanceM] 以内の区域をつなげて区間にまとめる（近い順）。

@@ -76,7 +76,10 @@ class DriveMonitor extends ChangeNotifier {
     return near.isEmpty ? null : near.first;
   }
 
-  /// 距離によらず、いちばん近い危険度「高」以上の区域（走行画面の「次の危険区域まで」）。
+  /// 距離によらず、いちばん近い危険区間（走行画面の「次の危険区域まで」）。
+  DangerStretch? get nextStretch => stretches.firstOrNull;
+
+  /// 距離によらず、いちばん近い危険度「高」以上の区域。
   ZoneApproach? get nextDanger {
     ZoneApproach? best;
     for (final a in approaches) {
@@ -229,6 +232,9 @@ class DriveMonitor extends ChangeNotifier {
       lastAlertAt = now;
       lastAlertText = '${AlertService.approachText(fresh.first)}（危険度 ${fresh.first.level.label}）';
       unawaited(alerts.notifyApproach(fresh));
+    }
+    if (_alerter.justExited && settings.notifyOnExit) {
+      unawaited(alerts.notifyExit());
     }
     notifyListeners();
   }

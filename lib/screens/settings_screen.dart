@@ -8,7 +8,7 @@ import '../ui/widgets.dart';
 import 'help_screen.dart';
 import 'sources_screen.dart';
 
-/// 設定画面：表示モード、通知距離 (F2)、テスト通知、データの出典 (N6)。
+/// 設定画面：表示モード、通知距離 (F2)、通知の間隔、テスト通知、データの出典 (N6)。
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.monitor});
 
@@ -23,6 +23,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         <= 1 => '区域の手前で知らせます',
         <= 5 => '余裕をもって知らせます（おすすめ）',
         _ => '早めに知らせます',
+      };
+
+  static String _intervalTitle(int min) => min == 0 ? '間隔をあけない' : '最短 $min分ごと';
+
+  static String _intervalDescription(int min) => switch (min) {
+        0 => '近づくたびに知らせます',
+        1 => '短い間隔で知らせます',
+        SettingsStore.defaultIntervalMin => '鳴りすぎを防ぎます（おすすめ）',
+        _ => '通知を少なめにします',
       };
 
   late final TextEditingController _custom;
@@ -144,6 +153,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
             ),
             const SizedBox(height: 28),
+            const SectionTitle('通知の間隔', glyph: GlyphName.clock),
+            OutlinedCard(
+              child: Column(children: [
+                for (final (i, min) in SettingsStore.intervalPresetsMin.indexed)
+                  _RadioRow(
+                    first: i == 0,
+                    selected: _s.alertIntervalMin == min,
+                    title: _intervalTitle(min),
+                    description: _intervalDescription(min),
+                    onTap: () => _s.setAlertIntervalMin(min),
+                  ),
+              ]),
+            ),
+            _Note(
+              '続いている危険区域は1つの区間にまとめて1回だけ知らせます。'
+              '前回より危険度が高い区間に近づいたときは、間隔を待たずに知らせます。',
+            ),
+            const SizedBox(height: 12),
+            OutlinedCard(
+              child: _SwitchRow(
+                title: '危険区間を抜けたら知らせる',
+                description: '音は鳴らさず、通知だけを出します',
+                value: _s.notifyOnExit,
+                onChanged: _s.setNotifyOnExit,
+              ),
+            ),
+            const SizedBox(height: 28),
             const SectionTitle('通知音', glyph: GlyphName.speaker),
             PillButton(
               label: '通知音を試す',
@@ -198,6 +234,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+class _Note extends StatelessWidget {
+  const _Note(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Glyph(GlyphName.info, size: 18, color: c.muted),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 13, height: 1.65, color: c.muted)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.title,
+    required this.description,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String description;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    return MergeSemantics(
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(description, style: TextStyle(fontSize: 13, color: c.muted)),
+                ],
+              ),
+            ),
+            Switch(value: value, onChanged: onChanged, activeTrackColor: c.lime),
+          ]),
+        ),
+      ),
     );
   }
 }

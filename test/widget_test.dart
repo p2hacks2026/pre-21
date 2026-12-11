@@ -8,7 +8,13 @@ import 'package:latlong2/latlong.dart';
 import 'package:shikadoko/models/weather.dart';
 import 'package:shikadoko/models/zone_data.dart';
 import 'package:shikadoko/screens/heatmap_layer.dart';
+import 'package:shikadoko/services/alert_service.dart';
 import 'package:shikadoko/services/approach_alerter.dart';
+import 'package:shikadoko/services/drive_monitor.dart';
+import 'package:shikadoko/screens/settings_screen.dart';
+import 'package:shikadoko/ui/theme.dart';
+import 'package:flutter/material.dart' show MaterialApp, Scaffold, Switch;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
 import 'package:shikadoko/services/weather_service.dart';
@@ -187,6 +193,21 @@ void main() {
       );
     });
 
+    test('危険区間を抜けたら1回だけ知らせる', () {
+      final a = ApproachAlerter();
+      a.update([zone('a', 144.0, 0), zone('b', 144.0125, 300)], 5000, now: t0);
+      expect(a.currentStretch, isNotNull);
+      expect(a.justExited, isFalse);
+      // 少し離れた程度（GPS の揺れ）では抜けたとみなさない
+      a.update([zone('a', 144.0, 200), zone('b', 144.0125, 1200)], 5000, now: t0);
+      expect(a.justExited, isFalse);
+      a.update([zone('a', 144.0, 400), zone('b', 144.0125, 1400)], 5000, now: t0);
+      expect(a.justExited, isTrue);
+      expect(a.currentStretch, isNull);
+      a.update([zone('a', 144.0, 600), zone('b', 144.0125, 1600)], 5000, now: t0);
+      expect(a.justExited, isFalse);
+    });
+
     test('前回より危険度が高い区間は間隔を待たずに通知する', () {
       const gap = Duration(minutes: 3);
       final soon = t0.add(const Duration(minutes: 1));
@@ -287,4 +308,29 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('設定画面で通知の間隔と区間を抜けたときの通知を変えられる', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final settings = await SettingsStore.load();
+    final monitor = DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService());
+    addTearDown(monitor.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: Scaffold(body: SettingsScreen(monitor: monitor)),
+    ));
+    expect(settings.alertIntervalMin, SettingsStore.defaultIntervalMin);
+    expect(settings.notifyOnExit, isTrue);
+
+    await tester.tap(find.text('最短 5分ごと'));
+    await tester.pump();
+    expect(settings.alertIntervalMin, 5);
+    expect(settings.alertInterval, const Duration(minutes: 5));
+
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(settings.notifyOnExit, isFalse);
+  });
 }
