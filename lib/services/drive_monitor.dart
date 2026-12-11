@@ -234,10 +234,13 @@ class DriveMonitor extends ChangeNotifier {
       heading: heading,
     );
     if (fresh.isNotEmpty) {
+      debugPrint('shikadoko alert: heading=${heading?.round()} '
+          '${fresh.map((s) => '${s.nearest.risk.zone.name} ${s.distanceToEdgeM.round()}m').join(' / ')}');
       lastAlertAt = now;
       lastAlertText = '${AlertService.approachText(fresh.first)}（危険度 ${fresh.first.level.label}）';
       unawaited(alerts.notifyApproach(fresh));
     }
+    if (_alerter.justExited) debugPrint('shikadoko exit');
     if (_alerter.justExited && settings.notifyOnExit) {
       unawaited(alerts.notifyExit());
     }
