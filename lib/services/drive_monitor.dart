@@ -8,6 +8,7 @@ import '../models/weather.dart';
 import '../models/zone_data.dart';
 import 'alert_service.dart';
 import 'approach_alerter.dart';
+import 'heading_tracker.dart';
 import 'risk_engine.dart';
 import 'settings_store.dart';
 import 'weather_service.dart';
@@ -32,7 +33,11 @@ class DriveMonitor extends ChangeNotifier {
   final AlertService alerts;
   final RiskEngine engine;
   final WeatherService _weather;
-  final _alerter = ApproachAlerter();
+  final _alerter = ApproachAlerter(waitForHeading: true);
+  final _heading = HeadingTracker();
+
+  /// 進行方向（度、北が 0）。止まったまま走り出していないなどでわからなければ null。
+  double? get heading => _heading.heading;
 
   static const weatherInterval = Duration(minutes: 10);
 
@@ -65,11 +70,12 @@ class DriveMonitor extends ChangeNotifier {
   /// 現在時刻・気象での全区域の危険度（地図表示用）。
   List<ZoneRisk> currentRisks() => engine.evaluateAll(DateTime.now(), weather);
 
-  /// 通知距離内にある危険度「高」以上の区域のうち最も近いもの。
+  /// 通知距離内にある危険度「高」以上の区域のうち、前方で最も近いもの。
   ZoneApproach? get nearestDanger {
     final near = approaches
         .where((a) =>
             a.risk.level >= _alerter.minLevel &&
+            a.isAhead(heading) &&
             a.distanceToEdgeM <= settings.notifyDistanceM)
         .toList()
       ..sort((x, y) => x.distanceToEdgeM.compareTo(y.distanceToEdgeM));
@@ -79,11 +85,12 @@ class DriveMonitor extends ChangeNotifier {
   /// 距離によらず、いちばん近い危険区間（走行画面の「次の危険区域まで」）。
   DangerStretch? get nextStretch => stretches.firstOrNull;
 
-  /// 距離によらず、いちばん近い危険度「高」以上の区域。
+  /// 距離によらず、前方でいちばん近い危険度「高」以上の区域。
   ZoneApproach? get nextDanger {
     ZoneApproach? best;
     for (final a in approaches) {
       if (a.risk.level >= _alerter.minLevel &&
+          a.isAhead(heading) &&
           (best == null || a.distanceToEdgeM < best.distanceToEdgeM)) {
         best = a;
       }
@@ -104,6 +111,7 @@ class DriveMonitor extends ChangeNotifier {
     }
 
     _alerter.reset();
+    _heading.reset();
     // 前回の位置を残すと、取得できていないのに判定済みに見えるので消しておく
     position = null;
     approaches = const [];
@@ -178,6 +186,7 @@ class DriveMonitor extends ChangeNotifier {
   Future<void> _onPosition(Position p) async {
     final first = position == null;
     position = p;
+    _heading.update(p.latitude, p.longitude, speedMps: p.speed);
     error = null;
     if (first) unawaited(_refreshWeather());
     _evaluate();
@@ -215,18 +224,14 @@ class DriveMonitor extends ChangeNotifier {
     final w = weather;
     approaches = [
       for (final z in data.zones)
-        ZoneApproach(
-          risk: engine.evaluate(z, now, w),
-          distanceToEdgeM: (distanceMeters(p.latitude, p.longitude, z.lat, z.lon) - z.radiusM)
-              .clamp(0, double.infinity)
-              .toDouble(),
-        ),
+        _approach(p, z, engine.evaluate(z, now, w)),
     ];
     final fresh = _alerter.update(
       approaches,
       settings.notifyDistanceM,
       now: now,
       minInterval: settings.alertInterval,
+      heading: heading,
     );
     if (fresh.isNotEmpty) {
       lastAlertAt = now;
@@ -237,6 +242,16 @@ class DriveMonitor extends ChangeNotifier {
       unawaited(alerts.notifyExit());
     }
     notifyListeners();
+  }
+
+  static ZoneApproach _approach(Position p, RiskZone z, ZoneRisk risk) {
+    final center = distanceMeters(p.latitude, p.longitude, z.lat, z.lon);
+    return ZoneApproach(
+      risk: risk,
+      distanceToEdgeM: (center - z.radiusM).clamp(0, double.infinity).toDouble(),
+      centerDistanceM: center,
+      bearingDeg: bearingDegrees(p.latitude, p.longitude, z.lat, z.lon),
+    );
   }
 
   /// 気象が取れなくても止まらずに続ける (N5)。

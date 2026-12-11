@@ -149,10 +149,16 @@ class _DistancePanel extends StatelessWidget {
       title = '近くに危険区域はありません';
       note = '引き続き安全運転を心がけましょう。';
     } else if (next.distanceToEdgeM < 50) {
-      // 進行方向がまだわからないため（#22）、残りではなく区間全体の長さを出す
       title = '危険区間を走行中';
-      km = _km(next.lengthM);
-      unit = 'km の区間';
+      if (monitor.heading != null) {
+        // 進行方向がわかれば、区間には前方の区域だけが入るので残りの距離を出す (#22)
+        km = '残り約${_km(next.remainingM)}';
+        unit = 'km';
+      } else {
+        // 進行方向がまだわからないときは、区間全体の長さを出す
+        km = _km(next.lengthM);
+        unit = 'km の区間';
+      }
       note = '${next.nearest.risk.zone.name}（危険度 ${next.level.label}）';
     } else {
       title = '次の危険区域まで';
