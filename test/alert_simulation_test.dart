@@ -157,7 +157,7 @@ void main() {
       );
     }
     _Result? combined;
-    for (final n in [1, 3, 5, 10]) {
+    for (final n in [3, 5, 10, 15]) {
       final r = _simulate(data, route, linkM: 2000, intervalMin: n);
       if (n == 3) combined = r;
       lines.add(row('区間+間隔 $n分', r));

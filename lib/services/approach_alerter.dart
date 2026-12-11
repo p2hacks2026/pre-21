@@ -96,7 +96,8 @@ class DangerStretch {
 /// - 隣り合う危険区域は1つの「危険区間」にまとめ、区間ごとに1回だけ通知する。
 /// - 一度通知した区間は、通知距離より十分遠ざかるまで再通知しない。
 /// - 通知どうしは最短でも [update] の minInterval だけあける。ただし前回より
-///   危険度が高い区間に近づいたときは、[levelUpBypassesInterval] が true なら待たずに通知する。
+///   危険度が高い区間の手前 [bypassWithinM] まで近づいたときは、
+///   [levelUpBypassesInterval] が true なら待たずに通知する。
 ///   間隔をあけている間に近づいた区間は、間隔が過ぎた時点でまだ通知距離内なら通知する。
 class ApproachAlerter {
   ApproachAlerter({
@@ -118,8 +119,11 @@ class ApproachAlerter {
   /// 約1kmメッシュで、斜め隣（約1.3km）と、1区域分の切れ目（約1.9km）までをつなぐ。
   final double linkDistanceM;
 
-  /// 前回の通知より危険度が高い区間なら、通知の間隔を待たずに通知する。
+  /// 前回の通知より危険度が高い区間の手前 [bypassWithinM] まで来たら、通知の間隔を待たずに通知する。
   final bool levelUpBypassesInterval;
+
+  /// 間隔を待たずに通知する距離（m）。遠くの区間で間隔を破らないよう、手前 2km に限る。
+  static const bypassWithinM = 2000.0;
 
   static const defaultLinkDistanceM = 2000.0;
 
@@ -212,7 +216,9 @@ class ApproachAlerter {
         : [
             if (levelUpBypassesInterval)
               for (final s in pending)
-                if (lastAlertLevel == null || s.level.rank > lastAlertLevel!.rank) s,
+                if ((lastAlertLevel == null || s.level.rank > lastAlertLevel!.rank) &&
+                    s.distanceToEdgeM <= bypassWithinM)
+                  s,
           ];
     if (fresh.isEmpty) return const []; // 間隔が過ぎるまで待つ
 
