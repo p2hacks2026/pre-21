@@ -101,3 +101,20 @@ double distanceMeters(double lat1, double lon1, double lat2, double lon2) {
       math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.pow(math.sin(dLon / 2), 2);
   return 2 * r * math.asin(math.min(1, math.sqrt(a)));
 }
+
+/// 点1から点2を見た方角（度、北が 0、時計回り、0〜360）。
+double bearingDegrees(double lat1, double lon1, double lat2, double lon2) {
+  double rad(double d) => d * math.pi / 180;
+  final p1 = rad(lat1);
+  final p2 = rad(lat2);
+  final dLon = rad(lon2 - lon1);
+  final y = math.sin(dLon) * math.cos(p2);
+  final x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dLon);
+  return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
+}
+
+/// 2つの方角の差（度、0〜180）。
+double angleDiffDegrees(double a, double b) {
+  final d = (a - b).abs() % 360;
+  return d > 180 ? 360 - d : d;
+}

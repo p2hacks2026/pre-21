@@ -9,12 +9,19 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shikadoko/models/zone_data.dart';
 import 'package:shikadoko/services/approach_alerter.dart';
+import 'package:shikadoko/services/heading_tracker.dart';
 import 'package:shikadoko/services/risk_engine.dart';
 
 class _Result {
-  _Result(this.alertKm, this.levels);
+  _Result(this.alertKm, this.levels, [this.offRoute = 0, this.missed = 0]);
   final List<double> alertKm;
   final List<RiskLevel> levels;
+
+  /// そのあと入らなかった区間への通知（別の道路・通り過ぎた区域）。
+  final int offRoute;
+
+  /// 通知なしで入った区間。
+  final int missed;
 
   int get count => alertKm.length;
   List<double> get gaps => [for (var i = 1; i < count; i++) alertKm[i] - alertKm[i - 1]]..sort();
@@ -50,13 +57,23 @@ _Result _simulate(
   bool levelUp = true,
   double notifyKm = 5,
   double speedKmh = 50,
+  bool useHeading = false,
 }) {
   final engine = RiskEngine(data);
   final when = DateTime(2026, 10, 15, 18);
   final risks = [for (final z in data.zones) engine.evaluate(z, when, null)];
-  final alerter = ApproachAlerter(linkDistanceM: linkM, levelUpBypassesInterval: levelUp);
+  final alerter = ApproachAlerter(
+    linkDistanceM: linkM,
+    levelUpBypassesInterval: levelUp,
+    waitForHeading: useHeading,
+  );
   final alertKm = <double>[];
   final levels = <RiskLevel>[];
+  final tracker = HeadingTracker();
+  final onRoute = <String>{};
+  final alertedIds = <String>{};
+  final alertedSets = <Set<String>>[];
+  var missed = 0;
   var traveled = 0.0;
   for (var i = 1; i < route.length; i++) {
     final (lat0, lon0) = route[i - 1];
@@ -76,23 +93,37 @@ _Result _simulate(
               distanceToEdgeM: (distanceMeters(lat, lon, r.zone.lat, r.zone.lon) - r.zone.radiusM)
                   .clamp(0, double.infinity)
                   .toDouble(),
+              bearingDeg: bearingDegrees(lat, lon, r.zone.lat, r.zone.lon),
             ),
       ];
+      final heading = tracker.update(lat, lon, speedMps: speedKmh / 3.6);
       final now = when.add(Duration(milliseconds: (pos / (speedKmh / 3.6) * 1000).round()));
       final fresh = alerter.update(
         approaches,
         notifyKm * 1000,
         now: now,
         minInterval: Duration(minutes: intervalMin),
+        heading: useHeading ? heading : null,
       );
       if (fresh.isNotEmpty) {
         alertKm.add(pos / 1000);
         levels.add(fresh.first.level);
       }
+      for (final s in fresh) {
+        alertedIds.addAll(s.zones.map((z) => z.risk.zone.id));
+        alertedSets.add({for (final z in s.zones) z.risk.zone.id});
+      }
+      final inside = alerter.currentStretch;
+      if (inside != null) {
+        final ids = inside.zones.map((z) => z.risk.zone.id).toSet();
+        if (!ids.any(alertedIds.contains) && !ids.any(onRoute.contains)) missed++;
+        onRoute.addAll(ids);
+      }
     }
     traveled += seg;
   }
-  return _Result(alertKm, levels);
+  final offRoute = alertedSets.where((ids) => !ids.any(onRoute.contains)).length;
+  return _Result(alertKm, levels, offRoute, missed);
 }
 
 void main() {
@@ -139,5 +170,41 @@ void main() {
 
     expect(before.count, greaterThan(0));
     expect(combined!.count, lessThan(before.count / 2));
+  });
+
+  test('国道44号のシミュレーション：進行方向を考えると、通り過ぎた区域や脇の区域で鳴らなくなる (#22)', () {
+    String row(String name, _Result r) =>
+        '$name\t${r.count}回\t入らなかった区間への通知 ${r.offRoute}回\t通知なしで入った区間 ${r.missed}回';
+    final lines = <String>[];
+    _Result? without;
+    _Result? withHeading;
+    // 途中（中ほど）から走行モードを始めた場合も比べる
+    final mid = route.length ~/ 2;
+    final cases = {
+      '西→東': route,
+      '東→西': route.reversed.toList(),
+      '中ほどから東へ': route.sublist(mid),
+      '中ほどから西へ': route.sublist(0, mid + 1).reversed.toList(),
+    };
+    for (final MapEntry(key: dir, value: r) in cases.entries) {
+      final a = _simulate(data, r, linkM: 2000, intervalMin: 3);
+      final b = _simulate(data, r, linkM: 2000, intervalMin: 3, useHeading: true);
+      if (dir == '西→東') {
+        without = a;
+        withHeading = b;
+      }
+      lines.add(row('$dir 方向なし', a));
+      lines.add(row('$dir 方向あり', b));
+    }
+    // ignore: avoid_print
+    print(lines.join('\n'));
+
+    expect(withHeading!.offRoute, lessThanOrEqualTo(without!.offRoute));
+    expect(withHeading.missed, lessThanOrEqualTo(without.missed));
+    final midEast = (
+      _simulate(data, cases['中ほどから東へ']!, linkM: 2000, intervalMin: 3),
+      _simulate(data, cases['中ほどから東へ']!, linkM: 2000, intervalMin: 3, useHeading: true),
+    );
+    expect(midEast.$2.offRoute, lessThan(midEast.$1.offRoute));
   });
 }

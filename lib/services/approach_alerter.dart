@@ -1,13 +1,40 @@
+import 'dart:math' as math;
+
 import 'risk_engine.dart';
 
 /// 現在地から見た区域の危険度と距離。
 class ZoneApproach {
-  const ZoneApproach({required this.risk, required this.distanceToEdgeM});
+  ZoneApproach({
+    required this.risk,
+    required this.distanceToEdgeM,
+    this.bearingDeg,
+    double? centerDistanceM,
+  }) : centerDistanceM = centerDistanceM ?? distanceToEdgeM + risk.zone.radiusM;
 
   final ZoneRisk risk;
 
   /// 区域の縁までの距離（m）。区域内なら 0。
   final double distanceToEdgeM;
+
+  /// 現在地から区域の中心を見た方角（度、北が 0、時計回り）。わからなければ null。
+  final double? bearingDeg;
+
+  /// 区域の中心までの距離（m）。省略したら縁までの距離＋区域の半径とみなす。
+  final double centerDistanceM;
+
+  /// 進行方向 [headingDeg] から見て前方にあるか (#22)。
+  ///
+  /// 区域の中にいるとき、方角か進行方向がわからないときは前方とみなす（通知を取りこぼさないため）。
+  /// 前方とみなす幅は、進行方向から左右 [ApproachAlerter.aheadHalfAngleDeg] 度に、
+  /// 区域の見かけの大きさ（近いほど広い）を足したもの。
+  bool isAhead(double? headingDeg) {
+    final b = bearingDeg;
+    if (headingDeg == null || b == null) return true;
+    if (distanceToEdgeM < ApproachAlerter.insideM) return true;
+    final center = centerDistanceM;
+    final halfWidth = center <= 0 ? 90.0 : math.atan2(risk.zone.radiusM, center) * 180 / math.pi;
+    return angleDiffDegrees(b, headingDeg) <= ApproachAlerter.aheadHalfAngleDeg + halfWidth;
+  }
 }
 
 /// 隣り合う危険区域をまとめた「危険区間」。
@@ -45,10 +72,27 @@ class DangerStretch {
     }
     return span + ApproachAlerter.zoneSizeM;
   }();
+
+  /// 区間の終わり（いちばん遠い区域の向こう側の縁）までのおおよその距離（m、直線距離）。
+  /// 進行方向がわかっているときは区間に前方の区域しか入らないので、「残り」の目安になる。
+  ///
+  /// [heading] を渡すと、区域の中心までの距離を進行方向へ射影して測る。区域の中心を
+  /// 過ぎたあとに残りが増えないようにするため（0 未満は 0）。
+  double remainingM([double? heading]) => zones
+      .map((z) {
+        final b = z.bearingDeg;
+        final along = heading == null || b == null
+            ? z.centerDistanceM
+            : z.centerDistanceM * math.cos(angleDiffDegrees(b, heading) * math.pi / 180);
+        return math.max(0.0, along + z.risk.zone.radiusM);
+      })
+      .reduce(math.max);
 }
 
 /// 接近通知を出すかどうかを決める (F1)。
 ///
+/// - 進行方向がわかっていれば、前方にある区域だけを扱う (#22)。通り過ぎた区域や、
+///   横を通る別の道路の区域では通知しない。
 /// - 隣り合う危険区域は1つの「危険区間」にまとめ、区間ごとに1回だけ通知する。
 /// - 一度通知した区間は、通知距離より十分遠ざかるまで再通知しない。
 /// - 通知どうしは最短でも [update] の minInterval だけあける。ただし前回より
@@ -59,7 +103,13 @@ class ApproachAlerter {
     this.minLevel = RiskLevel.high,
     this.linkDistanceM = defaultLinkDistanceM,
     this.levelUpBypassesInterval = true,
+    this.waitForHeading = false,
   });
+
+  /// true なら、進行方向がわかるまでは区間の中にいるときしか通知しない。
+  /// 走行モードを道の途中で始めたとき、後ろの区域で鳴らないようにする (#22)。
+  /// 区間の表示は、方向がわからない間も全方向で続ける。
+  final bool waitForHeading;
 
   /// この危険度以上の区域だけ通知する。
   final RiskLevel minLevel;
@@ -72,6 +122,9 @@ class ApproachAlerter {
   final bool levelUpBypassesInterval;
 
   static const defaultLinkDistanceM = 2000.0;
+
+  /// 進行方向から左右この角度（度）以内を前方とみなす。道路の曲がりを見込んで広めにとる。
+  static const aheadHalfAngleDeg = 60.0;
 
   /// 区域1つ分の大きさ（m、3次メッシュの1辺のおよそ）。
   static const zoneSizeM = 1000.0;
@@ -102,6 +155,9 @@ class ApproachAlerter {
   /// 直近の [update] でまとめた危険区間（近い順）。
   List<DangerStretch> stretches = const [];
 
+  /// 直近の [update] で使った進行方向。わからなければ null。
+  double? headingDeg;
+
   void reset() {
     _alerted.clear();
     _insideIds = {};
@@ -109,15 +165,20 @@ class ApproachAlerter {
     lastAlertAt = null;
     lastAlertLevel = null;
     stretches = const [];
+    headingDeg = null;
   }
 
   /// 今回新たに通知すべき区間を近い順に返す。
+  ///
+  /// [heading] は進行方向（度）。null なら方向を考えず、全方向の区域を扱う。
   List<DangerStretch> update(
     List<ZoneApproach> approaches,
     double notifyDistanceM, {
     DateTime? now,
     Duration minInterval = Duration.zero,
+    double? heading,
   }) {
+    headingDeg = heading;
     final t = now ?? DateTime.now();
     final rearmAt = notifyDistanceM * rearmRatio + rearmMarginM;
 
@@ -127,7 +188,7 @@ class ApproachAlerter {
 
     stretches = groupStretches([
       for (final a in approaches)
-        if (a.risk.level >= minLevel) a,
+        if (a.risk.level >= minLevel && a.isAhead(heading)) a,
     ], linkDistanceM);
 
     _trackInside(distance);
@@ -137,7 +198,8 @@ class ApproachAlerter {
       if (s.zones.any((z) => _alerted.contains(z.risk.zone.id))) {
         // 通知済みの区間が先へ延びても、新しい区間として鳴らさない
         _alerted.addAll(s.zones.map((z) => z.risk.zone.id));
-      } else if (s.distanceToEdgeM <= notifyDistanceM) {
+      } else if (s.distanceToEdgeM <= notifyDistanceM &&
+          (heading != null || !waitForHeading || s.distanceToEdgeM < insideM)) {
         pending.add(s);
       }
     }
