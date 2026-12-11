@@ -208,13 +208,18 @@ void main() {
       expect(a.justExited, isFalse);
     });
 
-    test('前回より危険度が高い区間は間隔を待たずに通知する', () {
-      const gap = Duration(minutes: 3);
+    test('前回より危険度が高い区間の手前2kmまで来たら間隔を待たずに通知する', () {
+      const gap = Duration(minutes: 10);
       final soon = t0.add(const Duration(minutes: 1));
-      final higher = zone('b', 144.1, 3000, level: RiskLevel.veryHigh);
+      final higher = zone('b', 144.1, 1500, level: RiskLevel.veryHigh);
 
       final a = ApproachAlerter();
       a.update([zone('a', 144.0, 1000)], 5000, now: t0, minInterval: gap);
+      // 手前 3km ではまだ待つ
+      expect(
+          a.update([zone('b', 144.1, 3000, level: RiskLevel.veryHigh)], 5000,
+              now: soon, minInterval: gap),
+          isEmpty);
       expect(a.update([higher], 5000, now: soon, minInterval: gap), hasLength(1));
 
       final strict = ApproachAlerter(levelUpBypassesInterval: false);

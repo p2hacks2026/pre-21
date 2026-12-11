@@ -19,9 +19,9 @@ class SettingsStore extends ChangeNotifier {
   double get notifyDistanceM => notifyDistanceKm * 1000;
   bool get isPreset => presetsKm.contains(notifyDistanceKm);
 
-  /// 通知どうしの最短の間隔（分）の選択肢。0 は間隔をあけない。
-  static const intervalPresetsMin = [0, 1, 3, 5, 10];
-  static const defaultIntervalMin = 3;
+  /// 通知どうしの最短の間隔（分）の選択肢。0 は制限なし。
+  static const intervalPresetsMin = [3, 5, 10, 15, 0];
+  static const defaultIntervalMin = 10;
   static const _intervalKey = 'alertIntervalMin';
 
   int get alertIntervalMin => _prefs.getInt(_intervalKey) ?? defaultIntervalMin;

@@ -25,12 +25,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _ => '早めに知らせます',
       };
 
-  static String _intervalTitle(int min) => min == 0 ? '間隔をあけない' : '最短 $min分ごと';
+  static String _intervalTitle(int min) => min == 0 ? '制限なし' : '最短 $min分ごと';
 
   static String _intervalDescription(int min) => switch (min) {
-        0 => '近づくたびに知らせます',
-        1 => '短い間隔で知らせます',
+        0 => '危険区間に近づくたびに知らせます',
         SettingsStore.defaultIntervalMin => '鳴りすぎを防ぎます（おすすめ）',
+        < SettingsStore.defaultIntervalMin => '短い間隔で知らせます',
         _ => '通知を少なめにします',
       };
 
@@ -168,7 +168,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             _Note(
               '続いている危険区域は1つの区間にまとめて1回だけ知らせます。'
-              '前回より危険度が高い区間に近づいたときは、間隔を待たずに知らせます。',
+              '前回より危険度が高い区間の手前2kmまで来たときは、間隔を待たずに知らせます。',
             ),
             const SizedBox(height: 12),
             OutlinedCard(
