@@ -32,6 +32,16 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const _exitKey = 'notifyOnExit';
+
+  /// 危険区間を抜けたときに知らせるか。音は鳴らさず、通知だけを出す。
+  bool get notifyOnExit => _prefs.getBool(_exitKey) ?? true;
+
+  Future<void> setNotifyOnExit(bool on) async {
+    await _prefs.setBool(_exitKey, on);
+    notifyListeners();
+  }
+
   static const _darkKey = 'darkTheme';
 
   /// 表示モード。初期値はダーク（夜間の運転でまぶしくないように）。

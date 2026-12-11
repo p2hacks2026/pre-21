@@ -85,6 +85,34 @@ class AlertService {
     return '$where、$length（${s.nearest.risk.zone.name}）';
   }
 
+  /// 危険区間を抜けたことを知らせる。音は鳴らさない。
+  Future<void> notifyExit() => _plugin.show(
+        id: 3,
+        title: '危険区間を抜けました',
+        body: '引き続き安全運転を心がけましょう。',
+        notificationDetails: _quietDetails,
+      );
+
+  static const _quietDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'deer_exit',
+      '危険区間の通過',
+      channelDescription: '危険区間を抜けたときに音を鳴らさずにお知らせします',
+      importance: Importance.low,
+      priority: Priority.low,
+      playSound: false,
+      enableVibration: false,
+      category: AndroidNotificationCategory.navigation,
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBanner: true,
+      presentList: true,
+      presentSound: false,
+      interruptionLevel: InterruptionLevel.passive,
+    ),
+  );
+
   /// 走行モードが位置情報の問題で止まったことを知らせる。
   Future<void> notifyStopped() => _plugin.show(
         id: 2,

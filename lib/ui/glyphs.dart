@@ -8,6 +8,7 @@ enum GlyphName {
   drop('<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>'),
   warning('<path d="M10.4 4.6a1.8 1.8 0 0 1 3.2 0l8 14A1.6 1.6 0 0 1 20 21H4a1.6 1.6 0 0 1-1.6-2.4zM12 9v4"/><path d="M12 17h.01" stroke-width="2.6"/>'),
   bell('<path d="M9 19a3 3 0 0 0 6 0m-9-3h12l-1.4-2.5V10a4.6 4.6 0 1 0-9.2 0v3.5L6 16Z"/>'),
+  clock('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   check('<path d="m4.5 12.5 4.7 4.7L19.5 7"/>'),
   plus('<path d="M12 5v14M5 12h14"/>'),
   arrow('<path d="m3 10.4 17.4-6.8-6.6 17.3-3-7.7-7.8-2.8Z" fill="currentColor"/>'),
