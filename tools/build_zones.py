@@ -17,6 +17,9 @@
 - rateRatio: 1台あたりの衝突しやすさの、道内国道平均に対する倍率（通知用）
 
 1台あたりの衝突しやすさ = 件数 ÷ 台キロ（交通量 × 365日 × 年数 × 1km）。
+年数はデータのある最初の月から最後の月までの月数 ÷ 12（2019年4月〜2024年12月なら 5.75年）。
+月係数は月ごとに、その月が期間内に何回あるかで割ってから平均1にそろえる
+（2019年1〜3月は記録がないので、1〜3月は5年分で平均する。#11）。
 区域内の道路延長は 1km とみなす。件数の少ない区域は値が大きくぶれるため、
 ガンマ・ポアソンの経験ベイズで道内平均に寄せる（prior 件分の平均値を足す）。
 
@@ -48,10 +51,28 @@ def mesh3(lat: float, lon: float) -> str:
     return f"{p:02d}{u:02d}{q}{v}{r}{w}"
 
 
-def normalized(counts: list[float]) -> list[float]:
-    smoothed = [c + 1 for c in counts]  # 件数 0 の月で係数が 0 にならないように
-    mean = sum(smoothed) / len(smoothed)
-    return [round(c / mean, 3) for c in smoothed]
+def months_between(start: tuple[int, int], end: tuple[int, int]) -> list[tuple[int, int]]:
+    """start〜end（両端を含む）の (年, 月)。"""
+    out = []
+    y, m = start
+    while (y, m) <= end:
+        out.append((y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def month_weights(counts: list[float], window: list[tuple[int, int]]) -> list[float]:
+    """月係数（観測できた月の平均が1）。
+
+    月ごとの件数をその月が期間内に何回あるかで割ってから平均にそろえる。
+    期間に一度も入っていない月は 1.0 にする。
+    """
+    observed = Counter(m for _, m in window)
+    # +1 は件数 0 の月で係数が 0 にならないように
+    per = [(counts[i] + 1) / observed[i + 1] if observed[i + 1] else 0.0 for i in range(12)]
+    seen = [p for i, p in enumerate(per) if observed[i + 1]]
+    mean = sum(seen) / len(seen)
+    return [p / mean if observed[i + 1] else 1.0 for i, p in enumerate(per)]
 
 
 def load_census(path: str, encoding: str) -> dict[str, tuple[float, float]]:
@@ -102,7 +123,7 @@ def main() -> None:
     names: dict[str, Counter] = defaultdict(Counter)
     section_kills: Counter = Counter()
     months = [0.0] * 12
-    years: set[int] = set()
+    seen_months: set[tuple[int, int]] = set()
     used = skipped = 0
 
     with open(args.csv, encoding=args.encoding, newline="") as fp:
@@ -124,12 +145,14 @@ def main() -> None:
                 section_kills[sec] += 1
             names[code][zone_name(row["路線番号"].strip(), row["市町村"].strip())] += 1
             months[month - 1] += 1
-            years.add(year)
+            seen_months.add((year, month))
 
     if not points:
         raise SystemExit("有効な行がありません。動物種・道路種別の指定を確認してください。")
 
-    n_years = max(years) - min(years) + 1
+    window = months_between(min(seen_months), max(seen_months))
+    n_years = len(window) / 12
+    first, last = window[0], window[-1]
     # 道内国道の平均（件/1億台キロ）：件数0の区間も含めた全区間で計算する
     exposure = sum(t * 365 * n_years * length for t, length in census.values()) / VKM
     baseline = sum(section_kills.values()) / exposure
@@ -157,10 +180,10 @@ def main() -> None:
     data = {
         "sample": False,
         "description": "国交省提供のロードキルデータ（シカ、一般国道）と令和3年度道路交通センサスを加工して作成",
-        "period": f"{min(years)}-{max(years)}",
+        "period": f"{first[0]}-{last[0]}",
         "years": n_years,
         "baselineRate": round(baseline, 2),
-        "monthWeights": normalized(months),
+        "monthWeights": [round(w, 3) for w in month_weights(months, window)],
         "zones": zones,
     }
     with open(args.out, "w", encoding="utf-8") as fp:
@@ -168,7 +191,8 @@ def main() -> None:
     no_traffic = sum(1 for z in zones if z["rateRatio"] is None)
     print(f"{used}件 → {len(zones)}区域を {args.out} に出力"
           f"（読めなかった行 {skipped}件、交通量なしの区域 {no_traffic}）")
-    print(f"道内国道平均 {baseline:.1f}件/1億台キロ（{min(years)}〜{max(years)}年）")
+    print(f"道内国道平均 {baseline:.1f}件/1億台キロ"
+          f"（{first[0]}年{first[1]}月〜{last[0]}年{last[1]}月、{n_years:g}年）")
 
 
 if __name__ == "__main__":

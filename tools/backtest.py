@@ -38,23 +38,14 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_zones import SECTION, VKM, load_census, mesh3  # noqa: E402
+from build_zones import SECTION, VKM, load_census, mesh3, months_between  # noqa: E402
+from build_zones import month_weights as observed_month_weights  # noqa: E402
 
 DAYS = 365
 
 # (年, 月, メッシュ, 区間番号)。区間番号はセンサスにない場合は ""。
 Record = tuple[int, int, str, str]
 Window = list[tuple[int, int]]  # (年, 月) の並び
-
-
-def months_between(start: tuple[int, int], end: tuple[int, int]) -> Window:
-    """start〜end（両端を含む）の (年, 月)。"""
-    out = []
-    y, m = start
-    while (y, m) <= end:
-        out.append((y, m))
-        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    return out
 
 
 DATA_START = (2019, 4)
@@ -125,11 +116,7 @@ def month_weights(train: list[Record], window: Window, fix: bool) -> list[float]
     for _, m, _, _ in train:
         counts[m - 1] += 1
     if fix:
-        observed = Counter(m for _, m in window)
-        per = [(counts[i] + 1) / observed[i + 1] if observed[i + 1] else 0.0 for i in range(12)]
-        seen = [p for i, p in enumerate(per) if observed[i + 1]]
-        mean = sum(seen) / len(seen)
-        return [p / mean if observed[i + 1] else 1.0 for i, p in enumerate(per)]
+        return observed_month_weights(counts, window)  # build_zones.py と同じ（#11）
     smoothed = [c + 1 for c in counts]
     mean = sum(smoothed) / 12
     return [c / mean for c in smoothed]
