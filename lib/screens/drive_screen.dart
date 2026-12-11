@@ -109,15 +109,16 @@ class _DriveScreenState extends State<DriveScreen> {
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
-                  child: Column(
-                    children: [
+                  child: MapOverlayLayout(
+                    top: Column(mainAxisSize: MainAxisSize.min, children: [
                       _DistancePanel(monitor: m),
                       _AlertBanner(monitor: m, expanded: _expanded),
-                      const Spacer(),
+                    ]),
+                    bottom: Column(mainAxisSize: MainAxisSize.min, children: [
                       const Align(alignment: Alignment.centerRight, child: OsmAttribution()),
                       const SizedBox(height: 6),
                       _StopButton(onPressed: m.stop),
-                    ],
+                    ]),
                   ),
                 ),
               ),
