@@ -65,6 +65,10 @@ void main() {
       final e2 = RiskEngine(_dataset(), hourlyFactors: night);
       expect(e2.evaluate(z, DateTime(2026, 10, 1, 22), null).score, closeTo(4.0 * 2.0 * 1.5, 1e-9));
       expect(e2.evaluate(z, DateTime(2026, 10, 1, 12), null).score, closeTo(4.0 * 2.0, 1e-9));
+      expect(RiskEngine.policeR7HourlyFactors.length, 24);
+      final e3 = RiskEngine(_dataset(), hourlyFactors: RiskEngine.policeR7HourlyFactors);
+      expect(e3.evaluate(z, DateTime(2026, 10, 1, 19), null).timeFactor, 3.05);
+      expect(e3.evaluate(z, DateTime(2026, 10, 1, 10), null).timeFactor, 0.16);
       final bad = RiskEngine(_dataset(), hourlyFactors: const [2.0]);
       expect(bad.evaluate(z, DateTime(2026, 10, 1, 22), null).timeFactor, 1.0);
     });
