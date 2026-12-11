@@ -1,66 +1,124 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import '../models/weather.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+
 import '../services/drive_monitor.dart';
 import '../services/risk_engine.dart';
-import '../services/settings_store.dart';
+import '../ui/glyphs.dart';
+import '../ui/map_parts.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
 import 'risk_style.dart';
 
-/// 走行画面。運転中に一目でわかるよう、状態を大きく色で出す。
-class DriveScreen extends StatelessWidget {
+/// 走行画面（走行モード中は全画面）。現在地を追う地図に、次の危険区域までの距離と警告を重ねる。
+class DriveScreen extends StatefulWidget {
   const DriveScreen({super.key, required this.monitor});
 
   final DriveMonitor monitor;
 
   @override
+  State<DriveScreen> createState() => _DriveScreenState();
+}
+
+class _DriveScreenState extends State<DriveScreen> {
+  /// 警告を大きく出しておく時間。過ぎたら小さくして地図を見やすくする。
+  static const _expandedFor = Duration(milliseconds: 3600);
+  static const _followZoom = 13.0;
+
+  final _map = MapController();
+  bool _mapReady = false;
+  Position? _followed;
+  Timer? _shrink;
+  DateTime? _seenAlertAt;
+
+  DriveMonitor get m => widget.monitor;
+
+  @override
+  void initState() {
+    super.initState();
+    m.addListener(_onMonitor);
+  }
+
+  @override
+  void dispose() {
+    m.removeListener(_onMonitor);
+    _shrink?.cancel();
+    super.dispose();
+  }
+
+  void _onMonitor() {
+    final p = m.position;
+    if (_mapReady && p != null && !identical(p, _followed)) {
+      _followed = p;
+      _map.move(LatLng(p.latitude, p.longitude), _map.camera.zoom);
+    }
+    if (m.lastAlertAt != _seenAlertAt) {
+      _seenAlertAt = m.lastAlertAt;
+      _shrink?.cancel();
+      _shrink = Timer(_expandedFor, () {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  bool get _expanded {
+    final at = m.lastAlertAt;
+    return at != null && DateTime.now().difference(at) < _expandedFor;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([monitor, monitor.settings]),
+      listenable: m,
       builder: (context, _) {
-        final m = monitor;
-        return SafeArea(
-          child: Column(
+        final p = m.position;
+        final dangers = m.currentRisks().where((r) => r.level >= RiskLevel.high).toList();
+        return Scaffold(
+          body: Stack(
             children: [
-              if (m.data.isSample) const SampleDataBanner(),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    _StatusCard(monitor: m),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      height: 64,
-                      child: m.running
-                          ? FilledButton.tonalIcon(
-                              onPressed: m.stop,
-                              icon: const Icon(Icons.stop),
-                              label: const Text('走行モードを終了', style: TextStyle(fontSize: 18)),
-                            )
-                          : FilledButton.icon(
-                              onPressed: m.start,
-                              icon: const Icon(Icons.play_arrow),
-                              label: const Text('走行モードを開始', style: TextStyle(fontSize: 18)),
-                            ),
-                    ),
-                    const SizedBox(height: 16),
-                    _InfoTile(
-                      icon: Icons.social_distance,
-                      title: '通知距離',
-                      value: formatKm(m.settings.notifyDistanceKm),
-                    ),
-                    _WeatherTile(monitor: m),
-                    if (m.lastAlertAt != null)
-                      _InfoTile(
-                        icon: Icons.notifications_active,
-                        title: '最後の通知（${_hm(m.lastAlertAt!)}）',
-                        value: m.lastAlertText ?? '',
+              FlutterMap(
+                mapController: _map,
+                options: MapOptions(
+                  initialCenter: p == null ? const LatLng(43.4, 143.0) : LatLng(p.latitude, p.longitude),
+                  initialZoom: p == null ? 6.3 : _followZoom,
+                  onMapReady: () {
+                    _mapReady = true;
+                    final p = m.position;
+                    if (p != null) _map.move(LatLng(p.latitude, p.longitude), _followZoom);
+                  },
+                ),
+                children: [
+                  baseTiles(context),
+                  CircleLayer(circles: [
+                    for (final r in dangers)
+                      CircleMarker(
+                        point: LatLng(r.zone.lat, r.zone.lon),
+                        radius: r.zone.radiusM,
+                        useRadiusInMeter: true,
+                        color: riskColor(r.level).withValues(alpha: 0.3),
+                        borderColor: riskColor(r.level),
+                        borderStrokeWidth: 2,
                       ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '走行モード中は画面を消しても、危険度「高」以上の区域に通知距離まで近づくと通知音が鳴ります。',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
+                  ]),
+                  if (p != null) MarkerLayer(markers: [positionMarker(p, driving: true)]),
+                ],
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    children: [
+                      _DistancePanel(monitor: m),
+                      _AlertBanner(monitor: m, expanded: _expanded),
+                      const Spacer(),
+                      const Align(alignment: Alignment.centerRight, child: OsmAttribution()),
+                      const SizedBox(height: 6),
+                      _StopButton(onPressed: m.stop),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -71,57 +129,67 @@ class DriveScreen extends StatelessWidget {
   }
 }
 
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.monitor});
+class _DistancePanel extends StatelessWidget {
+  const _DistancePanel({required this.monitor});
 
   final DriveMonitor monitor;
 
   @override
   Widget build(BuildContext context) {
-    final m = monitor;
-    final danger = m.nearestDanger;
-    final Color bg;
-    final String headline;
-    final String sub;
-    if (!m.running && m.error != null) {
-      // 開始できなかった・位置が取れず止まった。危険度の色と混同しない色にする
-      bg = Colors.blueGrey.shade800;
-      headline = '通知できません';
-      sub = m.error!;
-    } else if (!m.running) {
-      bg = Colors.grey.shade600;
-      headline = '停止中';
-      sub = '走行前に「走行モードを開始」を押してください';
-    } else if (m.position == null) {
-      bg = Colors.blueGrey;
-      headline = '現在地を取得中…';
-      sub = '';
-    } else if (danger != null) {
-      bg = riskColor(danger.risk.level);
-      headline = 'エゾシカ注意';
-      final km = danger.distanceToEdgeM / 1000;
-      sub = '${danger.distanceToEdgeM < 50 ? '区域内' : 'あと ${km.toStringAsFixed(1)}km'}'
-          '\n${danger.risk.zone.name}\n危険度 ${danger.risk.level.label}';
+    final c = context.shika;
+    final next = monitor.nextDanger;
+    final String title;
+    String? km;
+    final String note;
+    if (monitor.position == null) {
+      title = '現在地を取得中…';
+      note = '空が開けた場所のほうが早く取得できます';
+    } else if (next == null) {
+      title = '近くに危険区域はありません';
+      note = '引き続き安全運転を心がけましょう。';
+    } else if (next.distanceToEdgeM < 50) {
+      title = '危険区域を走行中';
+      note = '${next.risk.zone.name}（危険度 ${next.risk.level.label}）';
     } else {
-      bg = riskColor(RiskLevel.low);
-      headline = '周辺に危険区域なし';
-      sub = '通知距離 ${formatKm(m.settings.notifyDistanceKm)} 以内に危険度「高」以上の区域はありません';
+      title = '次の危険区域まで';
+      final d = next.distanceToEdgeM / 1000;
+      km = d < 10 ? d.toStringAsFixed(1) : d.round().toString();
+      note = '${next.risk.zone.name}（危険度 ${next.risk.level.label}）';
     }
-    return Card(
-      color: bg,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
+    return MapPanel(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: SizedBox(
+        width: double.infinity,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(headline,
-                style: const TextStyle(
-                    color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold)),
-            if (sub.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(sub,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 18)),
-            ],
+            Row(children: [
+              Glyph(GlyphName.route, size: 18, color: c.muted),
+              const SizedBox(width: 8),
+              Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.muted)),
+            ]),
+            if (km != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(km, style: const TextStyle(fontSize: 44, height: 1, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 8),
+                    const Text('km', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(note, style: const TextStyle(fontSize: 15)),
+            ),
+            if (monitor.weatherError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(monitor.weatherError!, style: TextStyle(fontSize: 13, color: c.muted)),
+              ),
           ],
         ),
       ),
@@ -129,56 +197,101 @@ class _StatusCard extends StatelessWidget {
   }
 }
 
-class _WeatherTile extends StatelessWidget {
-  const _WeatherTile({required this.monitor});
+/// 通知距離内に危険区域があるときの警告。1km 以内は強い色にする。
+class _AlertBanner extends StatelessWidget {
+  const _AlertBanner({required this.monitor, required this.expanded});
 
   final DriveMonitor monitor;
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
-    final w = monitor.weather;
-    if (w == null) {
-      return _InfoTile(
-        icon: Icons.cloud_off,
-        title: '気象（アメダス）',
-        value: monitor.weatherError ??
-            (monitor.running ? '取得中…' : '走行モード中に取得します'),
-      );
-    }
-    final parts = <String>[
-      w.condition.label,
-      if (w.tempC != null) '${w.tempC!.toStringAsFixed(1)}℃',
-      if (w.precip1hMm != null) '降水 ${w.precip1hMm!.toStringAsFixed(1)}mm/h',
-      if (w.visibilityM != null) '視程 ${(w.visibilityM! / 1000).toStringAsFixed(1)}km',
-    ];
-    return _InfoTile(
-      icon: switch (w.condition) {
-        WeatherCondition.rain => Icons.umbrella,
-        WeatherCondition.snow => Icons.ac_unit,
-        WeatherCondition.fog => Icons.foggy,
-        _ => Icons.wb_cloudy_outlined,
-      },
-      title: '気象（${w.stationName} ${_hm(w.observedAt)}観測）',
-      value: parts.join(' / ') + (monitor.weatherError != null ? '\n${monitor.weatherError}' : ''),
+    final danger = monitor.nearestDanger;
+    if (danger == null) return const SizedBox.shrink();
+    final c = context.shika;
+    final urgent = danger.distanceToEdgeM <= 1000;
+    final bg = urgent ? ShikaColors.urgentBg : c.alertBg;
+    final border = urgent ? ShikaColors.urgentBorder : c.alertBorder;
+    final fg = urgent ? ShikaColors.urgentFg : c.alertFg;
+    final d = danger.distanceToEdgeM;
+    final rest = d < 50 ? '区域内' : '残り ${(d / 1000).toStringAsFixed(1)} km';
+    return Semantics(
+      liveRegion: true,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        margin: const EdgeInsets.only(top: 8),
+        padding: expanded
+            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 12)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: border),
+          boxShadow: urgent
+              ? const [BoxShadow(color: Color(0x85201307), blurRadius: 24, offset: Offset(0, 4))]
+              : null,
+        ),
+        child: Row(
+          children: [
+            Deer(size: expanded ? 42 : 24, color: fg),
+            const SizedBox(width: 10),
+            Expanded(
+              child: expanded
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('鹿に注意',
+                            style: TextStyle(
+                                fontSize: 24, height: 1.25, fontWeight: FontWeight.w700, color: fg)),
+                        Text(rest, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: fg)),
+                      ],
+                    )
+                  : Text.rich(
+                      TextSpan(children: [
+                        TextSpan(
+                            text: '鹿に注意',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: fg)),
+                        TextSpan(text: '  $rest', style: TextStyle(fontSize: 14, color: fg)),
+                      ]),
+                    ),
+            ),
+            Semantics(label: '通知音でお知らせ', child: Glyph(GlyphName.speaker, size: 24, color: fg)),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _InfoTile extends StatelessWidget {
-  const _InfoTile({required this.icon, required this.title, required this.value});
+class _StopButton extends StatelessWidget {
+  const _StopButton({required this.onPressed});
 
-  final IconData icon;
-  final String title;
-  final String value;
+  final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(icon),
-        title: Text(title, style: Theme.of(context).textTheme.labelMedium),
-        subtitle: Text(value, style: Theme.of(context).textTheme.bodyLarge),
-      );
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    return Material(
+      color: c.mapPanel,
+      shape: StadiumBorder(side: BorderSide(color: c.mapPanelBorder)),
+      elevation: 3,
+      shadowColor: c.panelShadow,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onPressed,
+        child: SizedBox(
+          height: 58,
+          width: double.infinity,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Glyph(GlyphName.stop, size: 19, color: c.ink),
+              const SizedBox(width: 8),
+              Text('走行終了', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: c.ink)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
-
-String _hm(DateTime t) =>
-    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';

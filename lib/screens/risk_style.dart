@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../services/risk_engine.dart';
 
+/// 危険度の色（Figma デザインの黄〜橙の3段階）。上に載せる文字は [riskOnColor]。
 Color riskColor(RiskLevel level) => switch (level) {
-      RiskLevel.low => const Color(0xFF2E7D32),
-      RiskLevel.medium => const Color(0xFFF9A825),
-      RiskLevel.high => const Color(0xFFEF6C00),
-      RiskLevel.veryHigh => const Color(0xFFC62828),
+      RiskLevel.low => const Color(0xFF9DC97A),
+      RiskLevel.medium => const Color(0xFFF5CF73),
+      RiskLevel.high => const Color(0xFFFFB35F),
+      RiskLevel.veryHigh => const Color(0xFFFA8D60),
     };
+
+const riskOnColor = Color(0xFF281C13);
 
 /// データがサンプルのときに出す帯。
 class SampleDataBanner extends StatelessWidget {

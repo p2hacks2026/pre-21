@@ -21,8 +21,11 @@ class DriveMonitor extends ChangeNotifier {
     WeatherService? weather,
   })  : engine = RiskEngine(data),
         _weather = weather ?? WeatherService() {
+    _lastDistanceKm = settings.notifyDistanceKm;
     settings.addListener(_onSettingsChanged);
   }
+
+  late double _lastDistanceKm;
 
   final ZoneDataset data;
   final SettingsStore settings;
@@ -68,6 +71,18 @@ class DriveMonitor extends ChangeNotifier {
         .toList()
       ..sort((x, y) => x.distanceToEdgeM.compareTo(y.distanceToEdgeM));
     return near.isEmpty ? null : near.first;
+  }
+
+  /// 距離によらず、いちばん近い危険度「高」以上の区域（走行画面の「次の危険区域まで」）。
+  ZoneApproach? get nextDanger {
+    ZoneApproach? best;
+    for (final a in approaches) {
+      if (a.risk.level >= _alerter.minLevel &&
+          (best == null || a.distanceToEdgeM < best.distanceToEdgeM)) {
+        best = a;
+      }
+    }
+    return best;
   }
 
   Future<void> start() async {
@@ -179,7 +194,10 @@ class DriveMonitor extends ChangeNotifier {
   }
 
   void _onSettingsChanged() {
-    // 通知距離を変えたら、今いる場所で改めて判定し直す
+    // 通知距離を変えたら、今いる場所で改めて判定し直す。表示モードの変更では何もしない
+    final km = settings.notifyDistanceKm;
+    if (km == _lastDistanceKm) return;
+    _lastDistanceKm = km;
     _alerter.reset();
     if (running) _evaluate();
   }
