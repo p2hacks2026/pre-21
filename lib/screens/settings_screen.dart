@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../services/drive_monitor.dart';
 import '../services/settings_store.dart';
+import '../ui/glyphs.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
 import 'help_screen.dart';
 import 'sources_screen.dart';
 
-/// 設定画面：通知距離 (F2)、テスト通知、データの出典 (N6)。
+/// 設定画面：表示モード、通知距離 (F2)、テスト通知、データの出典 (N6)。
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.monitor});
 
@@ -16,6 +19,12 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  static String _description(double km) => switch (km) {
+        <= 1 => '区域の手前で知らせます',
+        <= 5 => '余裕をもって知らせます（おすすめ）',
+        _ => '早めに知らせます',
+      };
+
   late final TextEditingController _custom;
   late bool _customSelected;
   String? _customError;
@@ -47,93 +56,281 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (km != null) _s.setNotifyDistanceKm(km);
   }
 
+  void _selectPreset(double km) {
+    setState(() {
+      _customSelected = false;
+      _customError = null;
+    });
+    _s.setNotifyDistanceKm(km);
+  }
+
+  void _selectCustom() {
+    setState(() => _customSelected = true);
+    if (_custom.text.isEmpty) _custom.text = _s.notifyDistanceKm.toString();
+    _applyCustom();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _s,
       builder: (context, _) {
+        final c = context.shika;
         final current = _s.notifyDistanceKm;
-        // ラジオの選択値：プリセットなら km、自由入力なら -1
-        final selected = _customSelected ? -1.0 : current;
-        return SafeArea(
-          child: ListView(
-            children: [
-              const ListTile(
-                title: Text('通知距離'),
-                subtitle: Text('危険区域にこの距離まで近づいたら通知音を鳴らします'),
-              ),
-              RadioGroup<double>(
-                groupValue: selected,
-                onChanged: (v) {
-                  if (v == null) return;
-                  if (v < 0) {
-                    setState(() => _customSelected = true);
-                    if (_custom.text.isEmpty) _custom.text = current.toString();
-                    _applyCustom();
-                  } else {
-                    setState(() {
-                      _customSelected = false;
-                      _customError = null;
-                    });
-                    _s.setNotifyDistanceKm(v);
-                  }
-                },
-                child: Column(
-                  children: [
-                    for (final km in SettingsStore.presetsKm)
-                      RadioListTile<double>(value: km, title: Text(formatKm(km))),
-                    const RadioListTile<double>(value: -1, title: Text('距離を入力')),
-                  ],
+        // ホームのボタンで別の距離を選んだら、自由入力の選択は外れたものとして表示する
+        final custom = _customSelected &&
+            (_customError != null || SettingsStore.parseKm(_custom.text) == current);
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 23, 20, 18),
+          children: [
+            const PageTitle('設定', subtitle: '表示と通知を変更できます'),
+            const SizedBox(height: 24),
+            const SectionTitle('表示モード', glyph: GlyphName.appearance),
+            OutlinedCard(
+              padding: const EdgeInsets.all(8),
+              child: Row(children: [
+                Expanded(
+                  child: _ThemeOption(
+                    label: 'ライト',
+                    glyph: GlyphName.sun,
+                    selected: !_s.darkTheme,
+                    onTap: () => _s.setDarkTheme(false),
+                  ),
                 ),
-              ),
-              if (_customSelected)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(72, 0, 16, 8),
-                  child: TextField(
-                    controller: _custom,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      suffixText: 'km',
-                      errorText: _customError,
-                      helperText: '現在：${formatKm(current)}',
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ThemeOption(
+                    label: 'ダーク',
+                    glyph: GlyphName.moon,
+                    selected: _s.darkTheme,
+                    onTap: () => _s.setDarkTheme(true),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 28),
+            const SectionTitle('通知距離', glyph: GlyphName.bell),
+            OutlinedCard(
+              child: Column(children: [
+                for (final (i, km) in SettingsStore.presetsKm.indexed)
+                  _RadioRow(
+                    first: i == 0,
+                    selected: !custom && current == km,
+                    title: '${formatKm(km)}前',
+                    description: _description(km),
+                    onTap: () => _selectPreset(km),
+                  ),
+                _RadioRow(
+                  first: false,
+                  selected: custom,
+                  title: '距離を入力',
+                  description: '${SettingsStore.minKm}〜${SettingsStore.maxKm.toInt()}km の間で指定できます',
+                  onTap: _selectCustom,
+                ),
+                if (custom)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(48, 0, 16, 14),
+                    child: TextField(
+                      controller: _custom,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        suffixText: 'km',
+                        errorText: _customError,
+                        helperText: '現在：${formatKm(current)}',
+                      ),
+                      onChanged: (_) => _applyCustom(),
                     ),
-                    onChanged: (_) => _applyCustom(),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 28),
+            const SectionTitle('通知音', glyph: GlyphName.speaker),
+            PillButton(
+              label: '通知音を試す',
+              glyph: GlyphName.play,
+              onPressed: () async {
+                await widget.monitor.alerts.requestPermission();
+                await widget.monitor.alerts.test();
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Glyph(GlyphName.info, size: 18, color: c.muted),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '走行中は画面を消しても、危険度「高」以上の区域に近づくと通知音で知らせます。'
+                      'マナーモードや通知の設定で音が出ないことがあります。',
+                      style: TextStyle(fontSize: 13, height: 1.65, color: c.muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+            OutlinedCard(
+              child: Column(children: [
+                _LinkRow(
+                  icon: Glyph(GlyphName.info, size: 20, color: c.muted),
+                  title: '危険度の決め方',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => HelpScreen(data: widget.monitor.data)),
                   ),
                 ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.volume_up),
-                title: const Text('通知音をテスト'),
-                subtitle: const Text('マナーモードや通知の設定で音が出ないことがあります'),
-                onTap: () async {
-                  await widget.monitor.alerts.requestPermission();
-                  await widget.monitor.alerts.test();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.help_outline),
-                title: const Text('危険度の決め方'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => HelpScreen(data: widget.monitor.data),
+                Divider(height: 1, color: c.edge),
+                _LinkRow(
+                  icon: Icon(Icons.source_outlined, size: 20, color: c.muted),
+                  title: 'データの出典',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SourcesScreen(isSample: widget.monitor.data.isSample),
+                    ),
                   ),
                 ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.source_outlined),
-                title: const Text('データの出典'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SourcesScreen(isSample: widget.monitor.data.isSample),
-                  ),
-                ),
-              ),
-            ],
-          ),
+              ]),
+            ),
+          ],
         );
       },
     );
   }
+}
+
+class _ThemeOption extends StatelessWidget {
+  const _ThemeOption({
+    required this.label,
+    required this.glyph,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final GlyphName glyph;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    final fg = selected ? c.selectedFg : c.muted;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? c.selectedBg : Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: SizedBox(
+            height: 72,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Glyph(glyph, size: 23, color: fg),
+                const SizedBox(height: 6),
+                Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: fg)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RadioRow extends StatelessWidget {
+  const _RadioRow({
+    required this.first,
+    required this.selected,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  final bool first;
+  final bool selected;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      child: Material(
+        color: selected ? c.rowSelected : Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 72),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: first ? null : BoxDecoration(border: Border(top: BorderSide(color: c.edge))),
+            child: Row(children: [
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: selected ? c.lime : c.edge),
+                ),
+                alignment: Alignment.center,
+                child: selected
+                    ? Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: c.lime),
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(description, style: TextStyle(fontSize: 13, color: c.muted)),
+                  ],
+                ),
+              ),
+              if (selected) Glyph(GlyphName.check, size: 19, color: c.lime),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({required this.icon, required this.title, required this.onTap});
+
+  final Widget icon;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          child: Row(children: [
+            icon,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            ),
+            Icon(Icons.chevron_right, color: context.shika.muted),
+          ]),
+        ),
+      );
 }

@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import 'models/zone_data.dart';
 import 'screens/drive_screen.dart';
+import 'screens/home_screen.dart';
 import 'screens/map_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/alert_service.dart';
 import 'services/drive_monitor.dart';
 import 'services/settings_store.dart';
+import 'ui/glyphs.dart';
+import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,22 +28,21 @@ class ShikadokoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'しかどこ',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF8D5A2B)),
+    return ListenableBuilder(
+      listenable: monitor.settings,
+      builder: (context, _) => MaterialApp(
+        title: 'しかどこ',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        themeMode: monitor.settings.darkTheme ? ThemeMode.dark : ThemeMode.light,
+        home: HomeShell(monitor: monitor),
       ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF8D5A2B),
-          brightness: Brightness.dark,
-        ),
-      ),
-      home: HomeShell(monitor: monitor),
     );
   }
 }
 
+/// ホーム・マップ・設定のタブ。走行モード中はタブを隠して走行画面だけを出す。
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.monitor});
 
@@ -53,27 +55,52 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
 
+  static const _tabs = [
+    (GlyphName.home, 'ホーム'),
+    (GlyphName.map, 'マップ'),
+    (GlyphName.settings, '設定'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final m = widget.monitor;
-    return Scaffold(
-      body: IndexedStack(
-        index: _tab,
-        children: [
-          DriveScreen(monitor: m),
-          MapScreen(monitor: m),
-          SettingsScreen(monitor: m),
-        ],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.directions_car), label: '走行'),
-          NavigationDestination(icon: Icon(Icons.map_outlined), label: '地図'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), label: '設定'),
-        ],
-      ),
+    return ListenableBuilder(
+      listenable: m,
+      builder: (context, _) {
+        if (m.running) return DriveScreen(monitor: m);
+        final c = context.shika;
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 62,
+            titleSpacing: 20,
+            title: const Row(children: [
+              BrandMark(),
+              SizedBox(width: 10),
+              Text('しかどこ',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.8)),
+            ]),
+          ),
+          body: IndexedStack(
+            index: _tab,
+            children: [
+              HomeScreen(monitor: m),
+              MapScreen(monitor: m),
+              SettingsScreen(monitor: m),
+            ],
+          ),
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.edge))),
+            child: NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: [
+                for (final (glyph, label) in _tabs)
+                  NavigationDestination(icon: Glyph(glyph, size: 21), label: label),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
