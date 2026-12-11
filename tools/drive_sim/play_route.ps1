@@ -1,4 +1,4 @@
-<#
+﻿<#
 エミュレーターに GPX の点を順に送り、その道を走ったように位置を動かす (#22)。
 
   powershell -ExecutionPolicy Bypass -File tools\drive_sim\play_route.ps1 -Gpx tools\drive_sim\routes\r44_mid_east.gpx

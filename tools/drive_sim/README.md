@@ -18,3 +18,5 @@ adb logcat -d -s flutter > east_logcat.txt
 ```
 
 Android Studio のエミュレーター画面（…→ Location → Routes）で GPX を読み込んで再生してもよい。
+
+`play_route.ps1` は日本語版 Windows の PowerShell 5.1 でも読めるよう、BOM 付き UTF-8 で保存している。編集するときも BOM を消さないこと。

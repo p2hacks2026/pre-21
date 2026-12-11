@@ -75,8 +75,18 @@ class DangerStretch {
 
   /// 区間の終わり（いちばん遠い区域の向こう側の縁）までのおおよその距離（m、直線距離）。
   /// 進行方向がわかっているときは区間に前方の区域しか入らないので、「残り」の目安になる。
-  double get remainingM =>
-      zones.map((z) => z.centerDistanceM + z.risk.zone.radiusM).reduce(math.max);
+  ///
+  /// [heading] を渡すと、区域の中心までの距離を進行方向へ射影して測る。区域の中心を
+  /// 過ぎたあとに残りが増えないようにするため（0 未満は 0）。
+  double remainingM([double? heading]) => zones
+      .map((z) {
+        final b = z.bearingDeg;
+        final along = heading == null || b == null
+            ? z.centerDistanceM
+            : z.centerDistanceM * math.cos(angleDiffDegrees(b, heading) * math.pi / 180);
+        return math.max(0.0, along + z.risk.zone.radiusM);
+      })
+      .reduce(math.max);
 }
 
 /// 接近通知を出すかどうかを決める (F1)。

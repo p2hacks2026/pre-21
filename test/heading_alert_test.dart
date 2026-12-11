@@ -130,7 +130,24 @@ void main() {
       final s = a.currentStretch!;
       // 通り過ぎた z0 は入らない。残りは z3 の中心 2km ＋ 半径 0.5km
       expect(s.zones.map((z) => z.risk.zone.id), isNot(contains('z0')));
-      expect(s.remainingM, closeTo(2500, 50));
+      expect(s.remainingM(90), closeTo(2500, 50));
+    });
+
+    test('最後の区域の中心を過ぎたら、残りは減り続ける', () {
+      final last = _zone('last', _lat, lon0);
+      double remainingAt(double dLon) {
+        final a = ApproachAlerter();
+        a.update([_seen(last, _lat, lon0 + dLon)], 5000, heading: 90);
+        return a.currentStretch!.remainingM(90);
+      }
+
+      // 中心の 200m 手前 → 中心 → 200m 先（区域の半径は 500m）
+      final before = remainingAt(-0.2 * _degLon1km);
+      final center = remainingAt(0);
+      final after = remainingAt(0.2 * _degLon1km);
+      expect(before, closeTo(700, 20));
+      expect(center, closeTo(500, 20));
+      expect(after, closeTo(300, 20));
     });
   });
 }

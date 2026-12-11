@@ -152,7 +152,7 @@ class _DistancePanel extends StatelessWidget {
       title = '危険区間を走行中';
       if (monitor.heading != null) {
         // 進行方向がわかれば、区間には前方の区域だけが入るので残りの距離を出す (#22)
-        km = '残り約${_km(next.remainingM)}';
+        km = '残り約${_km(next.remainingM(monitor.heading))}';
         unit = 'km';
       } else {
         // 進行方向がまだわからないときは、区間全体の長さを出す
