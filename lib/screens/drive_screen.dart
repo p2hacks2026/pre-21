@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -30,11 +31,22 @@ class _DriveScreenState extends State<DriveScreen> {
   static const _expandedFor = Duration(milliseconds: 3600);
   static const _followZoom = 13.0;
 
+  /// 横向きの、画面の端（SafeArea の内側）からの余白と、左の情報パネルと地図側の間隔。
+  static const _landscapePad = 10.0;
+  static const _landscapeGap = 12.0;
+
+  /// 横向きの左の情報パネルの幅。使える幅の約 38%（300〜360）にし、狭い端末でも半分までにとどめる。
+  static double _panelWidth(double available) =>
+      math.min((available * 0.38).clamp(300.0, 360.0), available / 2);
+
   final _map = MapController();
   bool _mapReady = false;
   Position? _followed;
   Timer? _shrink;
   DateTime? _seenAlertAt;
+
+  /// 現在地を画面のどこに出すか（画面の中心からのずれ）。横向きは左のパネルを避けて、右の地図側の中央に出す。
+  Offset _followOffset = Offset.zero;
 
   DriveMonitor get m => widget.monitor;
 
@@ -55,7 +67,7 @@ class _DriveScreenState extends State<DriveScreen> {
     final p = m.position;
     if (_mapReady && p != null && !identical(p, _followed)) {
       _followed = p;
-      _map.move(LatLng(p.latitude, p.longitude), _map.camera.zoom);
+      _map.move(LatLng(p.latitude, p.longitude), _map.camera.zoom, offset: _followOffset);
     }
     if (m.lastAlertAt != _seenAlertAt) {
       _seenAlertAt = m.lastAlertAt;
@@ -71,8 +83,32 @@ class _DriveScreenState extends State<DriveScreen> {
     return at != null && DateTime.now().difference(at) < _expandedFor;
   }
 
+  /// 横向きで、左の情報パネルを除いた地図側の中央に現在地が来るずれを求める。
+  Offset _offsetFor(BuildContext context) {
+    if (MediaQuery.orientationOf(context) != Orientation.landscape) return Offset.zero;
+    final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    final left = pad.left + _landscapePad;
+    final right = size.width - pad.right - _landscapePad;
+    final mapLeft = left + _panelWidth(right - left) + _landscapeGap;
+    return Offset((mapLeft + right) / 2 - size.width / 2, 0);
+  }
+
+  /// 向きが変わってずれが変わったら、現在地をあらためて地図側の中央に合わせる。
+  void _updateFollowOffset(BuildContext context) {
+    final offset = _offsetFor(context);
+    if (offset == _followOffset) return;
+    _followOffset = offset;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final p = m.position;
+      if (!mounted || !_mapReady || p == null) return;
+      _map.move(LatLng(p.latitude, p.longitude), _map.camera.zoom, offset: _followOffset);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    _updateFollowOffset(context);
     return ListenableBuilder(
       // 設定画面の天気プレビューを切り替えたら、走行中のカードの天気アイコンにも反映する
       listenable: Listenable.merge([m, m.weatherPreview]),
@@ -90,7 +126,7 @@ class _DriveScreenState extends State<DriveScreen> {
                   onMapReady: () {
                     _mapReady = true;
                     final p = m.position;
-                    if (p != null) _map.move(LatLng(p.latitude, p.longitude), _followZoom);
+                    if (p != null) _map.move(LatLng(p.latitude, p.longitude), _followZoom, offset: _followOffset);
                   },
                 ),
                 children: [
@@ -110,23 +146,23 @@ class _DriveScreenState extends State<DriveScreen> {
                 ],
               ),
               SafeArea(
-                child: Padding(
-                  // 横向きは SafeArea の左右の余白と重なるので詰める（#48）
-                  padding: EdgeInsets.all(
-                      MediaQuery.orientationOf(context) == Orientation.landscape ? 10 : 14),
-                  child: MapOverlayLayout(
-                    top: Column(mainAxisSize: MainAxisSize.min, children: [
-                      _DistancePanel(monitor: m),
-                      if (m.caution != null) _CautionBadge(period: m.caution!),
-                      _AlertBanner(monitor: m, expanded: _expanded),
-                    ]),
-                    bottom: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Align(alignment: Alignment.centerRight, child: OsmAttribution()),
-                      const SizedBox(height: 6),
-                      _StopButton(onPressed: m.stop),
-                    ]),
-                  ),
-                ),
+                child: MediaQuery.orientationOf(context) == Orientation.landscape
+                    ? Padding(
+                        // 横向きは SafeArea の左右の余白と重なるので詰める（#48）
+                        padding: const EdgeInsets.all(_landscapePad),
+                        child: _landscapeOverlay(),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: MapOverlayLayout(
+                          top: _statusColumn(),
+                          bottom: Column(mainAxisSize: MainAxisSize.min, children: [
+                            const Align(alignment: Alignment.centerRight, child: OsmAttribution()),
+                            const SizedBox(height: 6),
+                            _StopButton(onPressed: m.stop),
+                          ]),
+                        ),
+                      ),
               ),
             ],
           ),
@@ -134,6 +170,34 @@ class _DriveScreenState extends State<DriveScreen> {
       },
     );
   }
+
+  /// 距離のカード・警戒時間帯・警告を上から並べたもの。
+  Widget _statusColumn() => Column(mainAxisSize: MainAxisSize.min, children: [
+        _DistancePanel(monitor: m),
+        if (m.caution != null) _CautionBadge(period: m.caution!),
+        _AlertBanner(monitor: m, expanded: _expanded),
+      ]);
+
+  /// 横向き：左に縦長の情報パネル（上に距離のカードなど、下に走行終了）、右は地図を広く見せる。
+  /// 高さの低い端末で上の内容が増えても、走行終了ボタンは下に残したまま上の部分だけをスクロールする。
+  Widget _landscapeOverlay() => LayoutBuilder(builder: (context, box) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              key: const ValueKey('drive-side-panel'),
+              width: _panelWidth(box.maxWidth),
+              child: Column(children: [
+                Expanded(child: SingleChildScrollView(child: _statusColumn())),
+                const SizedBox(height: _landscapeGap),
+                _StopButton(onPressed: m.stop),
+              ]),
+            ),
+            const SizedBox(width: _landscapeGap),
+            const Expanded(child: Align(alignment: Alignment.bottomRight, child: OsmAttribution())),
+          ],
+        );
+      });
 }
 
 class _DistancePanel extends StatelessWidget {

@@ -13,7 +13,10 @@ import 'package:shikadoko/screens/drive_screen.dart';
 import 'package:shikadoko/screens/help_screen.dart';
 import 'package:shikadoko/screens/sources_screen.dart';
 import 'package:shikadoko/services/alert_service.dart';
+import 'package:shikadoko/services/approach_alerter.dart';
+import 'package:shikadoko/services/caution_time.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
+import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
 import 'package:shikadoko/services/weather_preview.dart';
 import 'package:shikadoko/ui/theme.dart';
@@ -181,6 +184,88 @@ void main() {
             expect(p.height, panelHeight, reason: why);
           }
         }
+      });
+
+      testWidgets('走行画面に警戒時間帯・警告・気象エラーが全部出ても、どの天気でもはみ出さず、横向きは左の縦長パネルにまとまる', (tester) async {
+        _setView(tester, device);
+        final m = await _monitor();
+        addTearDown(m.dispose);
+        final now = DateTime.now();
+        m.debugCaution = CautionPeriod(
+          start: now.subtract(const Duration(hours: 2)),
+          sunset: now.subtract(const Duration(hours: 1)),
+          sunrise: now.add(const Duration(hours: 8)),
+        );
+        final zone = _dataset().zones.first;
+        m.approaches = [
+          ZoneApproach(
+            risk: ZoneRisk(zone: zone, score: 4, level: RiskLevel.veryHigh, monthFactor: 1, weatherFactor: 1),
+            distanceToEdgeM: 800,
+          ),
+        ];
+        m.weatherError = '気象データを取得できません（気象なしで判定中）';
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(Brightness.dark),
+            home: DriveScreen(monitor: m),
+          ),
+        );
+        final (size, insets) = device;
+        final landscape = size.width > size.height;
+        final safe = Rect.fromLTRB(insets.left, insets.top, size.width - insets.right, size.height - insets.bottom);
+
+        // 警告は出た直後の大きい表示と、時間がたって小さくなった表示の両方
+        for (final alertAt in [now, null]) {
+          m.lastAlertAt = alertAt;
+          for (final preset in <WeatherPreset?>[null, ...WeatherPreset.values]) {
+            m.weatherPreview.value = preset;
+            await tester.pump();
+            final why = '$preset / alert: ${alertAt != null}';
+            expect(tester.takeException(), isNull, reason: why);
+
+            final card = tester.getRect(find.ancestor(of: find.text('現在地を取得中…'), matching: find.byType(MapPanel)).first);
+            final caution = tester.getRect(find.ancestor(of: find.textContaining('シカが出やすい時間帯'), matching: find.byType(MapPanel)).first);
+            final alert = tester.getRect(find.ancestor(of: find.textContaining('鹿に注意'), matching: find.byType(AnimatedContainer)).first);
+            final stop = tester.getRect(find.ancestor(of: find.text('走行終了'), matching: find.byType(Material)).first);
+            final attribution = tester.getRect(find.text('© OpenStreetMap contributors'));
+            final side = find.byKey(const ValueKey('drive-side-panel'));
+
+            // 上から 距離のカード → 警戒時間帯 → 警告 の順
+            expect(card.bottom, lessThanOrEqualTo(caution.top), reason: why);
+            expect(caution.bottom, lessThanOrEqualTo(alert.top), reason: why);
+            for (final r in [stop, attribution]) {
+              expect(safe.contains(r.topLeft) && safe.contains(r.bottomRight), isTrue, reason: '$why $r / safe $safe');
+            }
+            if (!landscape) {
+              // 縦向きは従来どおり：上にカード、下に画面幅いっぱいの走行終了
+              expect(side, findsNothing);
+              expect(stop.width, moreOrLessEquals(size.width - 28), reason: why);
+              expect(alert.bottom, lessThanOrEqualTo(stop.top), reason: why);
+              continue;
+            }
+            // 横向きは左の縦長パネル（SafeArea の内側、幅 300〜360）にまとめる
+            expect(side, findsOneWidget);
+            final panel = tester.getRect(side);
+            expect(panel.left, moreOrLessEquals(safe.left + 10), reason: why);
+            expect(panel.width, inInclusiveRange(300, 360), reason: why);
+            expect(panel.width / size.width, inInclusiveRange(0.30, 0.42), reason: why);
+            expect(panel.top, moreOrLessEquals(safe.top + 10), reason: why);
+            expect(panel.bottom, moreOrLessEquals(safe.bottom - 10), reason: why);
+            // 上のカードは見えている範囲ではパネルの幅に収まる（はみ出した分はパネル内でスクロール）
+            for (final r in [card, caution, alert]) {
+              expect(r.left, moreOrLessEquals(panel.left), reason: '$why $r / panel $panel');
+              expect(r.right, moreOrLessEquals(panel.right), reason: '$why $r / panel $panel');
+            }
+            // 走行終了はパネルの下端に、パネルと同じ幅で置く
+            expect(stop.left, moreOrLessEquals(panel.left), reason: why);
+            expect(stop.right, moreOrLessEquals(panel.right), reason: why);
+            expect(stop.bottom, moreOrLessEquals(panel.bottom), reason: why);
+            // 出典は右の地図側の右下に置き、パネルと重ならない
+            expect(attribution.left, greaterThan(panel.right), reason: why);
+            expect(attribution.right, moreOrLessEquals(safe.right - 16), reason: why); // 出典の枠の内側の余白 6
+          }
+        }
+        m.lastAlertAt = null;
       });
 
       testWidgets('説明画面の最後の行がナビゲーションバーに隠れない', (tester) async {
