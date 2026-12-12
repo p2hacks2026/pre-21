@@ -2,7 +2,7 @@
 
 ## プロダクト名
 
-<img src="docs/images/logo.png" alt="しかどこのロゴ。ホーム画面を表示したスマートフォンと、シカの角と手書き風の「しかどこ」の文字" width="600">
+<img src="docs/images/logo-shikadoko.png" alt="しかどこのロゴ。ホーム画面を表示したスマートフォンと、シカの角と手書き風の「しかどこ」の文字" width="600">
 
 **しかどこ**
 
