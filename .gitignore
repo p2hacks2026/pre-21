@@ -439,3 +439,6 @@ app.*.map.json
 # Raw roadkill data (MLIT, provided on request; do not redistribute)
 /data/raw/*
 !/data/raw/.gitkeep
+
+# 通知音（#42）：assets/notify_se/ からビルド時にコピーされる
+/android/app/src/main/res/raw/notify_se_*

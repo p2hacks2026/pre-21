@@ -54,3 +54,45 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+// 通知音（#42）：assets/notify_se/ の音声ファイルを res/raw/ に同期する。
+// flutter_local_notifications の RawResourceAndroidNotificationSound は res/raw の名前で音を指定するため。
+// 選ぶのはファイル名順で最初の1つ。res/raw には "notify_se_" + 英小文字・数字・_ にした名前で置く。
+// lib/services/notify_sound.dart の NotifySound.pick / rawResourceName と同じ規則にしておくこと。
+// コピーしたファイルは .gitignore で除外している（元のファイルは assets/notify_se/ で管理する）。
+val syncNotifySounds by tasks.registering {
+    group = "shikadoko"
+    description = "assets/notify_se/ の通知音を res/raw/ にコピーする"
+    val srcDir = rootProject.file("../assets/notify_se")
+    val rawDir = file("src/main/res/raw")
+    val extensions = setOf("wav", "mp3", "ogg", "m4a")
+    // 中身の比較だけなので毎回実行する（ファイルの削除にも追従させるため）
+    outputs.upToDateWhen { false }
+    doLast {
+        val picked = srcDir.listFiles()
+            ?.filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in extensions }
+            ?.sortedBy { it.name }
+            ?.firstOrNull()
+        val target = picked?.let {
+            val base = it.nameWithoutExtension.lowercase().replace(Regex("[^a-z0-9_]"), "_")
+            File(rawDir, "notify_se_$base.${it.extension.lowercase()}")
+        }
+        rawDir.listFiles()
+            ?.filter { it.name.startsWith("notify_se_") && it != target }
+            ?.forEach {
+                it.delete()
+                logger.lifecycle("通知音: 古い ${it.name} を res/raw から消しました")
+            }
+        if (picked == null || target == null) {
+            logger.lifecycle("通知音: assets/notify_se/ に音声ファイルがないため、端末の標準の通知音を使います")
+            return@doLast
+        }
+        if (!target.exists() || !target.readBytes().contentEquals(picked.readBytes())) {
+            rawDir.mkdirs()
+            picked.copyTo(target, overwrite = true)
+            logger.lifecycle("通知音: ${picked.name} を res/raw/${target.name} にコピーしました")
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(syncNotifySounds) }

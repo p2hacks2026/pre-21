@@ -1,8 +1,11 @@
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'approach_alerter.dart';
+import 'notify_sound.dart';
 import 'settings_store.dart' show formatKm;
 
 /// 通知音つきのローカル通知を出す (F1)。
@@ -11,28 +14,91 @@ class AlertService {
   final _plugin = FlutterLocalNotificationsPlugin();
   int _nextId = 100;
 
-  static const _channelId = 'deer_alert';
+  /// 通知音を鳴らすか。DriveMonitor が設定（[SettingsStore.notifySound]）につなぐ。
+  bool Function() isSoundEnabled = () => true;
 
-  static const _details = NotificationDetails(
-    android: AndroidNotificationDetails(
-      _channelId,
-      'エゾシカ危険区域の接近',
-      channelDescription: '危険度の高い区域に近づいたときに通知音でお知らせします',
-      importance: Importance.max,
-      priority: Priority.high,
-      playSound: true,
-      enableVibration: true,
-      category: AndroidNotificationCategory.navigation,
-      ticker: 'エゾシカ注意',
-    ),
-    iOS: DarwinNotificationDetails(
-      presentAlert: true,
-      presentBanner: true,
-      presentList: true,
-      presentSound: true,
-      interruptionLevel: InterruptionLevel.active,
-    ),
-  );
+  /// `assets/notify_se/` の独自音声。置かれていなければ null で、端末の標準の通知音を使う（#42）。
+  NotifySound? get customSound => _customSound;
+  NotifySound? _customSound;
+
+  /// Android の通知チャンネルは作ったあとで音を変えられないため、音ごとに ID を分ける。
+  static const _defaultChannelId = 'deer_alert_default';
+  static const _silentChannelId = 'deer_alert_silent';
+  static const _channelName = 'エゾシカ危険区域の接近';
+  static const _channelDescription = '危険度の高い区域に近づいたときに通知音でお知らせします';
+
+  NotificationDetails _details() {
+    final custom = _customSound;
+    final play = isSoundEnabled();
+    final (channelId, channelName) = !play
+        ? (_silentChannelId, '$_channelName（音なし）')
+        : custom == null
+            ? (_defaultChannelId, _channelName)
+            : (custom.channelId, '$_channelName（${custom.fileName}）');
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        channelId,
+        channelName,
+        channelDescription: _channelDescription,
+        importance: Importance.max,
+        priority: Priority.high,
+        playSound: play,
+        sound: play && custom != null ? RawResourceAndroidNotificationSound(custom.rawName) : null,
+        enableVibration: true,
+        category: AndroidNotificationCategory.navigation,
+        ticker: 'エゾシカ注意',
+      ),
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: play,
+        interruptionLevel: InterruptionLevel.active,
+      ),
+    );
+  }
+
+  /// 独自音声の通知が出せなかったとき（res/raw に同期されていないなど）は標準の音で出し直す。
+  Future<void> _showAlert({required int id, required String title, required String body}) async {
+    try {
+      await _plugin.show(id: id, title: title, body: body, notificationDetails: _details());
+    } on PlatformException catch (e) {
+      if (_customSound == null || !isSoundEnabled()) rethrow;
+      debugPrint('独自の通知音で通知できませんでした。標準の音にします: $e');
+      _customSound = null;
+      await _plugin.show(id: id, title: title, body: body, notificationDetails: _details());
+    }
+  }
+
+  /// `assets/notify_se/` を調べて、通知に使う独自音声を決める。
+  Future<void> _loadCustomSound() async {
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final path = NotifySound.pick(manifest.listAssets());
+      if (path == null) return;
+      final bytes = await rootBundle.load(path);
+      _customSound = NotifySound(
+        assetPath: path,
+        hash: NotifySound.fnv1a32(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes)),
+      );
+    } catch (e) {
+      debugPrint('通知音のファイルを読めませんでした: $e');
+    }
+  }
+
+  /// 使わなくなった接近通知のチャンネル（音声ファイルを差し替える前のものなど）を消す。
+  Future<void> _deleteStaleChannels() async {
+    if (!Platform.isAndroid) return;
+    final android =
+        _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) return;
+    final keep = {_silentChannelId, _customSound?.channelId ?? _defaultChannelId};
+    for (final ch in await android.getNotificationChannels() ?? const <AndroidNotificationChannel>[]) {
+      if (ch.id.startsWith('deer_alert') && !keep.contains(ch.id)) {
+        await android.deleteNotificationChannel(channelId: ch.id);
+      }
+    }
+  }
 
   Future<void> init() async {
     await _plugin.initialize(
@@ -48,6 +114,12 @@ class AlertService {
         ),
       ),
     );
+    await _loadCustomSound();
+    try {
+      await _deleteStaleChannels();
+    } catch (e) {
+      debugPrint('古い通知チャンネルを消せませんでした: $e');
+    }
   }
 
   /// 通知の許可を求める。拒否されたら false。
@@ -69,11 +141,10 @@ class AlertService {
     if (fresh.isEmpty) return;
     final first = fresh.first;
     final more = fresh.length > 1 ? '（ほか${fresh.length - 1}区間）' : '';
-    await _plugin.show(
+    await _showAlert(
       id: _nextId++,
       title: 'エゾシカ注意：危険度 ${first.level.label}',
       body: '${approachText(first)}$more。速度を落として走行してください。',
-      notificationDetails: _details,
     );
   }
 
@@ -114,17 +185,20 @@ class AlertService {
   );
 
   /// 走行モードが位置情報の問題で止まったことを知らせる。
-  Future<void> notifyStopped() => _plugin.show(
+  Future<void> notifyStopped() => _showAlert(
         id: 2,
         title: 'しかどこ：走行モードが止まりました',
         body: '位置情報を取得できないため、危険区域への接近を通知できません。アプリを開いて確認してください。',
-        notificationDetails: _details,
       );
 
-  Future<void> test() => _plugin.show(
+  /// 走行中と同じ設定（音・チャンネル）でテスト通知を出す。
+  Future<void> test() => _showAlert(
         id: 1,
         title: 'しかどこ：テスト通知',
-        body: '走行中はこの音でお知らせします。',
-        notificationDetails: _details,
+        body: switch ((isSoundEnabled(), _customSound)) {
+          (false, _) => '通知音はオフです。走行中は音を鳴らさずにお知らせします。',
+          (true, null) => '走行中はこの音（端末の標準の通知音）でお知らせします。',
+          (true, final s?) => '走行中はこの音（${s.fileName}）でお知らせします。',
+        },
       );
 }

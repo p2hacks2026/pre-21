@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/drive_monitor.dart';
+import '../services/notify_sound.dart';
 import '../services/settings_store.dart';
 import '../services/weather_preview.dart';
 import '../ui/glyphs.dart';
@@ -9,7 +10,7 @@ import '../ui/widgets.dart';
 import 'help_screen.dart';
 import 'sources_screen.dart';
 
-/// 設定画面：表示モード、通知距離 (F2)、通知の間隔、テスト通知、データの出典 (N6)。
+/// 設定画面：表示モード、通知距離 (F2)、通知の間隔、通知音とテスト通知 (#42)、データの出典 (N6)。
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.monitor});
 
@@ -64,6 +65,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : null;
     });
     if (km != null) _s.setNotifyDistanceKm(km);
+  }
+
+  /// テスト通知の待ち時間中は、ボタンを押せなくする。
+  bool _testing = false;
+
+  /// 走行中と同じ設定でテスト通知を出す。[delay] があれば、その間に画面を消して確かめられる。
+  Future<void> _testNotification({Duration delay = Duration.zero}) async {
+    final alerts = widget.monitor.alerts;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (!await alerts.requestPermission()) {
+      messenger?.showSnackBar(const SnackBar(
+        content: Text('通知が許可されていません。端末の設定で「しかどこ」の通知を許可してください。'),
+      ));
+      return;
+    }
+    if (!mounted) return;
+    if (delay > Duration.zero) {
+      setState(() => _testing = true);
+      messenger?.showSnackBar(SnackBar(
+        content: Text('${delay.inSeconds}秒後に通知します。いまのうちに画面を消してください。'),
+        duration: delay,
+      ));
+      await Future<void>.delayed(delay);
+      if (mounted) setState(() => _testing = false);
+    }
+    await alerts.test();
   }
 
   void _selectPreset(double km) {
@@ -184,33 +211,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 28),
             const SectionTitle('通知音', glyph: GlyphName.speaker),
-            PillButton(
-              label: '通知音を試す',
-              glyph: GlyphName.play,
-              onPressed: () async {
-                await widget.monitor.alerts.requestPermission();
-                await widget.monitor.alerts.test();
-              },
+            OutlinedCard(
+              child: Column(children: [
+                _SwitchRow(
+                  title: '通知音を鳴らす',
+                  description: _s.notifySound
+                      ? '危険区域に近づくと、音とバイブレーションで知らせます'
+                      : '音は鳴らさず、通知とバイブレーションだけを出します',
+                  value: _s.notifySound,
+                  onChanged: _s.setNotifySound,
+                ),
+                Divider(height: 1, color: c.edge),
+                _SoundStatusRow(enabled: _s.notifySound, sound: widget.monitor.alerts.customSound),
+              ]),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Glyph(GlyphName.info, size: 18, color: c.muted),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '走行中は画面を消しても、危険度「高」以上の区域に近づくと通知音で知らせます。'
-                      'マナーモードや通知の設定で音が出ないことがあります。',
-                      style: TextStyle(fontSize: 13, height: 1.65, color: c.muted),
-                    ),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 12),
+            PillButton(
+              label: '通知のテスト再生',
+              glyph: GlyphName.play,
+              onPressed: _testing ? null : () => _testNotification(),
+            ),
+            const SizedBox(height: 8),
+            PillButton(
+              label: _testing ? '5秒後に通知します…' : '5秒後にテスト（画面を消して確認）',
+              glyph: GlyphName.clock,
+              onPressed: _testing ? null : () => _testNotification(delay: const Duration(seconds: 5)),
+            ),
+            _Note(
+              '走行中は画面を消しても、危険度「高」以上の区域に近づくと通知で知らせます。'
+              'テストは走行中と同じ音・同じ通知の設定で鳴ります。'
+              'マナーモードや端末の通知の設定で音が出ないことがあります。',
             ),
             if (weatherPreviewEnabled) ...[
               const SizedBox(height: 28),
@@ -269,6 +299,48 @@ class _Note extends StatelessWidget {
             child: Text(text, style: TextStyle(fontSize: 13, height: 1.65, color: c.muted)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// いま通知で鳴る音（独自の音声・端末の標準の音・鳴らさない）を表示する（#42）。
+class _SoundStatusRow extends StatelessWidget {
+  const _SoundStatusRow({required this.enabled, required this.sound});
+
+  final bool enabled;
+  final NotifySound? sound;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    final s = sound;
+    final (title, detail) = switch ((enabled, s)) {
+      (false, _) => ('鳴らさない', '通知音はオフです'),
+      (true, null) => ('端末の標準の通知音', '${NotifySound.assetDir} に音声ファイルを置くと、独自の音声に変えられます'),
+      (true, final s?) => ('独自の音声：${s.fileName}', '${NotifySound.assetDir} の音声ファイルで鳴らします'),
+    };
+    return Semantics(
+      label: 'いまの通知音：$title',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(children: [
+          Glyph(enabled ? GlyphName.speaker : GlyphName.bell, size: 20, color: enabled ? c.lime : c.muted),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('いまの通知音', style: TextStyle(fontSize: 12, color: c.muted)),
+                const SizedBox(height: 2),
+                Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(detail, style: TextStyle(fontSize: 13, height: 1.5, color: c.muted)),
+              ],
+            ),
+          ),
+        ]),
       ),
     );
   }

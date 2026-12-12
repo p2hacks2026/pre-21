@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 通知距離 (F2)・通知の間隔・表示モードの設定。
+/// 通知距離 (F2)・通知の間隔・通知音・表示モードの設定。
 class SettingsStore extends ChangeNotifier {
   SettingsStore._(this._prefs);
 
@@ -39,6 +39,16 @@ class SettingsStore extends ChangeNotifier {
 
   Future<void> setNotifyOnExit(bool on) async {
     await _prefs.setBool(_exitKey, on);
+    notifyListeners();
+  }
+
+  static const _soundKey = 'notifySound';
+
+  /// 接近の通知で音を鳴らすか（#42）。オフでも通知とバイブレーションは出す。
+  bool get notifySound => _prefs.getBool(_soundKey) ?? true;
+
+  Future<void> setNotifySound(bool on) async {
+    await _prefs.setBool(_soundKey, on);
     notifyListeners();
   }
 
