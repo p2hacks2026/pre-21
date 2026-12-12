@@ -14,7 +14,10 @@ const riskOnColor = Color(0xFF281C13);
 
 /// データがサンプルのときに出す帯。
 class SampleDataBanner extends StatelessWidget {
-  const SampleDataBanner({super.key});
+  const SampleDataBanner({super.key, this.compact = false});
+
+  /// 横向きのマップ画面のように高さが限られるところで、余白と字を詰める。
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -22,10 +25,12 @@ class SampleDataBanner extends StatelessWidget {
     return Container(
       width: double.infinity,
       color: scheme.tertiaryContainer,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
+          : const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Text(
         '※ 危険区域は動作確認用のサンプルデータです（実際のロードキル件数ではありません）',
-        style: TextStyle(color: scheme.onTertiaryContainer, fontSize: 12),
+        style: TextStyle(color: scheme.onTertiaryContainer, fontSize: compact ? 11 : 12),
       ),
     );
   }

@@ -80,17 +80,37 @@ class _ArrowPainter extends CustomPainter {
 }
 
 /// 地図の出典表示（OpenStreetMap の利用条件）。
+///
+/// [stacked] にすると「© OpenStreetMap」と「contributors」の2行に折り返し、幅を詰める
+/// （縦向きのマップ画面で、凡例・現在地ボタンと同じ行に並べるため）。
 class OsmAttribution extends StatelessWidget {
-  const OsmAttribution({super.key});
+  const OsmAttribution({super.key, this.stacked = false});
+
+  final bool stacked;
+
+  static const _text = '© OpenStreetMap contributors';
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: context.shika.mapPanel.withValues(alpha: 0.8),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text('© OpenStreetMap contributors',
-            style: TextStyle(fontSize: 10, color: context.shika.muted)),
-      );
+  Widget build(BuildContext context) {
+    final style = TextStyle(fontSize: 10, color: context.shika.muted);
+    Widget text = Text(_text, style: style, textAlign: stacked ? TextAlign.right : null);
+    if (stacked) {
+      // 文言はそのままに、最初の単語の区切りで折り返す幅にする
+      final painter = TextPainter(
+        text: TextSpan(text: '© OpenStreetMap', style: DefaultTextStyle.of(context).style.merge(style)),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      text = SizedBox(width: painter.width.ceilToDouble() + 1, child: text);
+      painter.dispose();
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: context.shika.mapPanel.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: text,
+    );
+  }
 }
