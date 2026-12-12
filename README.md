@@ -2,13 +2,13 @@
 
 ## プロダクト名
 
-<img src="docs/images/icon.png" alt="しかどこのアイコン。角の生えたシカのキャラクターの顔" width="280">
+<img src="docs/images/logo.png" alt="しかどこのロゴ。ホーム画面を表示したスマートフォンと、手書き風の「しかどこ」の文字" width="600">
 
 **しかどこ**
 
 エゾシカとぶつかりやすい場所に近づくと、走行中のドライバーに音で知らせるアプリです。
 
-<img src="docs/images/screen-home-tilt.png" alt="しかどこのホーム画面（走行前チェック）を表示したスマートフォン" width="360">
+<img src="docs/images/screen-home-tilt.png" alt="しかどこのホーム画面（走行前チェック）を表示したスマートフォン。現在地の天気、今日の注意度、通知距離、走行開始ボタン" width="360">
 
 ## コンセプト
 
