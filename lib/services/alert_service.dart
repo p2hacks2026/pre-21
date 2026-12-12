@@ -6,16 +6,22 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'approach_alerter.dart';
 import 'caution_time.dart';
+import 'distance_speaker.dart';
 import 'notify_sound.dart';
 import 'settings_store.dart' show formatKm;
 
 /// 通知音つきのローカル通知を出す (F1)。
 /// 画面が消えていても鳴るよう、OS の通知として出す (N2)。
 class AlertService {
+  AlertService({DistanceSpeaker? speaker}) : speaker = speaker ?? DistanceSpeaker();
+
   final _plugin = FlutterLocalNotificationsPlugin();
+
+  /// 通知音のあとに距離を読み上げる。通知音がオフのときは読み上げない。
+  final DistanceSpeaker speaker;
   int _nextId = 100;
 
-  /// 通知音を鳴らすか。DriveMonitor が設定（[SettingsStore.notifySound]）につなぐ。
+  /// 通知音を鳴らすか（距離の読み上げも同じ設定に従う）。DriveMonitor が設定（[SettingsStore.notifySound]）につなぐ。
   bool Function() isSoundEnabled = () => true;
 
   /// `assets/notify_se/` の独自音声。置かれていなければ null で、端末の標準の通知音を使う（#42）。
@@ -147,6 +153,13 @@ class AlertService {
       title: 'エゾシカ注意：危険度 ${first.level.label}',
       body: '${approachText(first)}$more。速度を落として走行してください。',
     );
+    _speakAfterSound(DistanceSpeaker.approachSpeech(first.distanceToEdgeM));
+  }
+
+  /// 通知音が鳴る設定なら、通知音と重ならないよう少し待ってから読み上げる。
+  void _speakAfterSound(String text) {
+    if (!isSoundEnabled()) return;
+    speaker.speakAfterDelay(text);
   }
 
   /// 「この先 約2km、約5kmの危険区間（国道44号 厚岸町付近）」のような文。
@@ -220,14 +233,17 @@ class AlertService {
         body: '位置情報を取得できないため、危険区域への接近を通知できません。アプリを開いて確認してください。',
       );
 
-  /// 走行中と同じ設定（音・チャンネル）でテスト通知を出す。
-  Future<void> test() => _showAlert(
-        id: 1,
-        title: 'しかどこ：テスト通知',
-        body: switch ((isSoundEnabled(), _customSound)) {
-          (false, _) => '通知音はオフです。走行中は音を鳴らさずにお知らせします。',
-          (true, null) => '走行中はこの音（端末の標準の通知音）でお知らせします。',
-          (true, final s?) => '走行中はこの音（${s.fileName}）でお知らせします。',
-        },
-      );
+  /// 走行中と同じ設定（音・チャンネル）でテスト通知を出し、通知音のあとにサンプルの距離を読み上げる。
+  Future<void> test() async {
+    await _showAlert(
+      id: 1,
+      title: 'しかどこ：テスト通知',
+      body: switch ((isSoundEnabled(), _customSound)) {
+        (false, _) => '通知音はオフです。走行中は音を鳴らさずにお知らせします。',
+        (true, null) => '走行中はこの音（端末の標準の通知音）と距離の読み上げでお知らせします。',
+        (true, final s?) => '走行中はこの音（${s.fileName}）と距離の読み上げでお知らせします。',
+      },
+    );
+    _speakAfterSound(DistanceSpeaker.approachSpeech(DistanceSpeaker.sampleDistanceM));
+  }
 }
