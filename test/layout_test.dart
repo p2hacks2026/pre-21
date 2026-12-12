@@ -29,6 +29,10 @@ ZoneDataset _dataset() => ZoneDataset(
 const _portrait = (Size(412, 915), EdgeInsets.only(top: 24, bottom: 48));
 const _landscape = (Size(915, 412), EdgeInsets.only(top: 24, bottom: 24));
 
+/// 3ボタンナビゲーションで横向きにすると、操作ボタンが画面の左右どちらかの端に出る（#48）。
+const _landscapeNavLeft = (Size(915, 412), EdgeInsets.only(left: 48, top: 24));
+const _landscapeNavRight = (Size(915, 412), EdgeInsets.only(right: 48, top: 24));
+
 Future<DriveMonitor> _monitor() async {
   SharedPreferences.setMockInitialValues({});
   final settings = await SettingsStore.load();
@@ -63,7 +67,12 @@ Future<void> _loadAppFont() async {
 void main() {
   setUpAll(_loadAppFont);
 
-  for (final (name, device) in [('縦', _portrait), ('横', _landscape)]) {
+  for (final (name, device) in [
+    ('縦', _portrait),
+    ('横', _landscape),
+    ('横・ナビ左', _landscapeNavLeft),
+    ('横・ナビ右', _landscapeNavRight),
+  ]) {
     group('$name画面', () {
       for (final tab in ['ホーム', 'マップ', '設定']) {
         testWidgets('$tab タブがはみ出さない', (tester) async {
@@ -76,6 +85,20 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
+
+      testWidgets('選択中タブのインジケーターがナビゲーションバーの枠内に収まる', (tester) async {
+        _setView(tester, device);
+        final m = await _monitor();
+        addTearDown(m.dispose);
+        await tester.pumpWidget(ShikadokoApp(monitor: m));
+        await tester.pumpAndSettle();
+        final bar = tester.getRect(find.byType(NavigationBar));
+        for (final e in find.byType(NavigationIndicator).evaluate()) {
+          final r = tester.getRect(find.byWidget(e.widget));
+          expect(r.top, greaterThanOrEqualTo(bar.top + 4), reason: 'indicator $r / bar $bar');
+          expect(r.bottom, lessThanOrEqualTo(bar.bottom), reason: 'indicator $r / bar $bar');
+        }
+      });
 
       testWidgets('走行画面がはみ出さない', (tester) async {
         _setView(tester, device);
@@ -112,4 +135,23 @@ void main() {
       });
     });
   }
+
+  group('横向きで端末のナビゲーションバーに隠れない（#48）', () {
+    for (final (side, device) in [('左', _landscapeNavLeft), ('右', _landscapeNavRight)]) {
+      testWidgets('ナビ$side：各タブの見出しがナビゲーションバーの外にある', (tester) async {
+        _setView(tester, device);
+        final m = await _monitor();
+        addTearDown(m.dispose);
+        await tester.pumpWidget(ShikadokoApp(monitor: m));
+        const width = 915.0, bar = 48.0;
+        for (final (tab, title) in [('ホーム', '走行前チェック'), ('マップ', '衝突多発マップ'), ('設定', '設定')]) {
+          await tester.tap(find.text(tab).last);
+          await tester.pump();
+          final rect = tester.getRect(find.text(title).first);
+          expect(rect.left, greaterThanOrEqualTo(device.$2.left > 0 ? bar : 0), reason: tab);
+          expect(rect.right, lessThanOrEqualTo(device.$2.right > 0 ? width - bar : width), reason: tab);
+        }
+      });
+    }
+  });
 }

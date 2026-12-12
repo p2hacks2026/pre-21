@@ -23,6 +23,8 @@ class HomeScreen extends StatelessWidget {
         final m = monitor;
         final c = context.shika;
         final station = m.weather?.stationName;
+        // 横向きは左右に SafeArea の余白がつくので、画面内の余白を少し詰める（#48）
+        final side = MediaQuery.orientationOf(context) == Orientation.landscape ? 16.0 : 20.0;
         return Column(
           children: [
             if (m.data.isSample) const SampleDataBanner(),
@@ -32,7 +34,7 @@ class HomeScreen extends StatelessWidget {
               // 大きさを決めるが、注意度カードの高さを正しく測れずはみ出していた。
               child: LayoutBuilder(
                 builder: (context, box) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 23, 20, 17),
+                  padding: EdgeInsets.fromLTRB(side, 23, side, 17),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: (box.maxHeight - 23 - 17).clamp(0, double.infinity)),
                     child: Column(
