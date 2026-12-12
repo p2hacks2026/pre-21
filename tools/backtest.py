@@ -636,6 +636,51 @@ def print_main(name: str, evals: list[Evaluation], boot: list[dict] | None) -> N
             print(f"| {s['name']} | {t['theta']:g} | {pct(t['S'])} | {pct(t['C'])} | {lift} | {t['octZones']} |")
 
 
+def optimize_alerts(ev: Evaluation, sim_path: str, caps: list[float], max_alerts: float,
+                    max_late: float | None) -> list[dict]:
+    """通知のしきい値と鳴らし方を、条件つきで選ぶ（#8）。
+
+    走行シミュレーション（test/alert_budget_test.dart が書く build/alert_budget.json）から
+    10月の通知回数・危険区間の中を走った割合・遅れた区間の割合を、バックテストから捕捉率 C を取り、
+    「100kmあたりの通知 ≤ max_alerts」「危険区間の中を走った割合 ≤ 上限」（「遅れ ≤ max_late」）を
+    満たす組み合わせのうち C が最大のものを選ぶ。同じ C なら遅れが少なく、通知が少ない方。
+    シミュレーションは今の zones.json（全期間）で走らせたもの、C は学習期間だけで作った式の値。
+    """
+    with open(sim_path, encoding="utf-8") as fp:
+        sim = json.load(fp)
+    capture = {t: at_threshold(ev, t) for t in sorted({r["threshold"] for r in sim["rows"]})}
+    picks = []
+    for cap in caps:
+        ok = [r for r in sim["rows"]
+              if r["alertsPer100km"] <= max_alerts and r["insideShare"] <= cap
+              and (max_late is None or r["lateShare"] <= max_late)]
+        best = max(ok, key=lambda r: (capture[r["threshold"]]["C"], -r["lateShare"], -r["alertsPer100km"]),
+                   default=None)
+        picks.append({"insideCap": cap, "best": best, "C": capture[best["threshold"]]["C"] if best else None,
+                      "S": capture[best["threshold"]]["S"] if best else None})
+    return picks
+
+
+def style_name(row: dict) -> str:
+    if row.get("urgencyScaleM") is None:
+        return "一律"
+    return f"緊急度 {row['urgencyBaseM'] / 1000:g}+{row['urgencyScaleM'] / 1000:g}km"
+
+
+def print_alert_pick(name: str, picks: list[dict], max_alerts: float, max_late: float | None) -> None:
+    cond = f"100kmあたりの通知 ≤ {max_alerts:g}回" + ("" if max_late is None else f"、遅れ ≤ {max_late:.0%}")
+    print(f"\n## 通知のしきい値と鳴らし方の選択（#8、{name}、{cond}）\n")
+    print("| 危険区間の中を走る割合の上限 | しきい値 | 鳴らし方 | 捕捉率 C | 警告の量 S | 10月の通知/100km | 危険区間の中 | 遅れ（うち鳴らず） |")
+    print("|---|---|---|---|---|---|---|---|")
+    for p in picks:
+        b = p["best"]
+        if b is None:
+            print(f"| {p['insideCap']:.0%} | 条件を満たす組み合わせなし | | | | | | |")
+            continue
+        print(f"| {p['insideCap']:.0%} | {b['threshold']:g}倍 | {style_name(b)} | {pct(p['C'])} | {pct(p['S'])} | "
+              f"{b['alertsPer100km']:.1f} | {b['insideShare']:.0%} | {b['lateShare']:.0%}（{b.get('silentShare', 0):.0%}） |")
+
+
 def print_compact(title: str, results: dict[str, list[Evaluation]], configs: list[Config]) -> None:
     print(f"\n## {title}\n")
     names = list(results)
@@ -667,6 +712,12 @@ def main() -> None:
     ap.add_argument("--max-length", type=float, default=1.5, help="道路延長の上限（km）")
     ap.add_argument("--thresholds", type=float, nargs="+", default=list(THRESHOLDS),
                     help="しきい値ごとの表に並べる θ（#8 の通知しきい値の検討用）")
+    ap.add_argument("--alert-sim", help="走行シミュレーションの結果（build/alert_budget.json、#8）。"
+                    "渡すと、条件を満たす中で捕捉率が最大のしきい値と鳴らし方を選ぶ")
+    ap.add_argument("--inside-caps", type=float, nargs="+", default=[0.2, 0.3],
+                    help="危険区間の中を走る割合の上限（--alert-sim と使う）")
+    ap.add_argument("--max-alerts", type=float, default=10.0, help="10月の100kmあたりの通知回数の上限")
+    ap.add_argument("--max-late", type=float, help="1km手前までに鳴らずに入った区間の割合の上限（省略で条件なし）")
     args = ap.parse_args()
     THRESHOLDS = tuple(args.thresholds)
     lengths = load_road_length(args.road_length)
@@ -686,6 +737,10 @@ def main() -> None:
             boot = bootstrap(evals, 0.05, args.bootstrap, ref) if args.bootstrap else None
             print_main(name, evals, boot)
             out_json[name] = {"summary": [summarize(ev) for ev in evals], "bootstrap": boot}
+            if args.alert_sim:
+                picks = optimize_alerts(evals[ref], args.alert_sim, args.inside_caps, args.max_alerts, args.max_late)
+                print_alert_pick(f"{configs[ref].name}、{name}", picks, args.max_alerts, args.max_late)
+                out_json[name]["alertPicks"] = picks
         else:
             roll[name] = evals
             out_json[name] = {"summary": [summarize(ev) for ev in evals]}
