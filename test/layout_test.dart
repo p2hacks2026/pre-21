@@ -120,8 +120,14 @@ void main() {
         for (final page in [HelpScreen(data: data), SourcesScreen(isSample: data.isSample)]) {
           await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: page));
           final list = find.byType(Scrollable).first;
-          await tester.drag(list, const Offset(0, -5000));
-          await tester.pumpAndSettle();
+          // ListView は見えるところから組み立てるので、全体の長さは最初は見積もり。
+          // 1回のスクロールでは見積もりの位置で止まることがあるので、最後に届くまで繰り返す
+          final position = tester.state<ScrollableState>(list).position;
+          for (var i = 0; i < 10; i++) {
+            await tester.drag(list, const Offset(0, -5000));
+            await tester.pumpAndSettle();
+            if (position.pixels >= position.maxScrollExtent) break;
+          }
           final viewBottom =
               tester.view.physicalSize.height / tester.view.devicePixelRatio -
               tester.view.padding.bottom / tester.view.devicePixelRatio;

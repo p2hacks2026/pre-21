@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../services/caution_time.dart';
 import '../services/drive_monitor.dart';
 import '../services/risk_engine.dart';
 import '../ui/glyphs.dart';
@@ -114,6 +115,7 @@ class _DriveScreenState extends State<DriveScreen> {
                   child: MapOverlayLayout(
                     top: Column(mainAxisSize: MainAxisSize.min, children: [
                       _DistancePanel(monitor: m),
+                      if (m.caution != null) _CautionBadge(period: m.caution!),
                       _AlertBanner(monitor: m, expanded: _expanded),
                     ]),
                     bottom: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -213,6 +215,43 @@ class _DistancePanel extends StatelessWidget {
 String _km(double m) {
   final d = m / 1000;
   return d < 10 ? d.toStringAsFixed(1) : d.round().toString();
+}
+
+/// 警戒時間（日の入り1時間前〜日の出）の表示。危険度とは別に、時間帯としての注意を出す。
+class _CautionBadge extends StatelessWidget {
+  const _CautionBadge({required this.period});
+
+  final CautionPeriod period;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: MapPanel(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        radius: 18,
+        child: Row(
+          children: [
+            Glyph(GlyphName.moon, size: 20, color: c.muted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text.rich(
+                TextSpan(children: [
+                  const TextSpan(text: 'シカが出やすい時間帯', style: TextStyle(fontWeight: FontWeight.w700)),
+                  TextSpan(
+                    text: '  日の出 ${formatClock(period.sunrise)} まで',
+                    style: TextStyle(color: c.muted),
+                  ),
+                ]),
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// 通知距離内に危険区域があるときの警告。1km 以内は強い色にする。
