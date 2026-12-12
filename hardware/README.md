@@ -90,7 +90,7 @@ iS110B をステーション（子機）にして、Wi-Fi のアクセスポイ�
 | 定数 | 値 |
 | --- | --- |
 | `WIFI_SSID` / `WIFI_PASSPHRASE` | つなぐ Wi-Fi（テザリング）の名前とパスワード |
-| `API_HOST` | Render の Web サービスのホスト名（例 `shikadoko-backend.onrender.com`。`https://` は付けない） |
+| `API_HOST` | Render の Web サービスのホスト名（例 `shikadoko-backend-qczn.onrender.com`。`https://` は付けない） |
 | `API_KEY` | サーバーの環境変数 `API_KEY` と同じ値（90 文字以内） |
 | `DEVICE_ID` | カメラの ID（**8 文字以内**、英数字と `-` `_`） |
 
