@@ -52,6 +52,10 @@ class ZoneLengthTest(unittest.TestCase):
         self.assertAlmostEqual(bz.zone_length(table, "b", 0.2), 0.2)
         self.assertAlmostEqual(bz.zone_length(table, "missing", 0.2), 0.2)
 
+    def test_cap(self):
+        self.assertAlmostEqual(bz.zone_length({"a": 4.2}, "a", 0.2), 1.5)
+        self.assertAlmostEqual(bz.zone_length({"a": 4.2}, "a", 0.2, 2.0), 2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

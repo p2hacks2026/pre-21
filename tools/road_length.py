@@ -2,12 +2,16 @@
 """国土数値情報「道路中心線」（N13）から、約1kmのマスごとの国道の長さを測る（#12）。
 
     # まず属性名を確かめる
-    python3 tools/road_length.py data/raw/n13/*.geojson --inspect
+    python3 tools/road_length.py data/raw/n13/*.geojson --field N13_003 --inspect
     # マスごとの国道の長さ（km）を書き出す
     python3 tools/road_length.py data/raw/n13/*.geojson -o data/road_length.json
 
 入力は N13 の GeoJSON（2次メッシュ単位の配布ファイル。複数まとめて渡してよい）。
-道路分類（既定は属性 rdCtg）が 1（国道）の線だけを使う。
+道路分類（--field、2024年版の GeoJSON では N13_003）が 1（国道）の線だけを使う。
+data/road_length_n13.json は次の指定で作った（通常部のみ、建設中を除く）：
+
+    python3 tools/road_length.py N13-24_*.geojson --field N13_003 --require N13_002=1 \
+        --exclude N13_004=5 -o data/road_length_n13.json
 
 線はマス（JIS 3次メッシュ、緯度30秒×経度45秒）の境目で切り、切った各部分の中点が
 入るマスにその長さを足す。長さは球面上の距離（半径 6,371.0088km）で測る。
@@ -84,12 +88,30 @@ def lines_of(geometry: dict) -> list[list[list[float]]]:
     return []
 
 
-def measure(features, field: str, values: set[str]) -> tuple[dict[str, float], float]:
-    """対象の線をマスごとに測る。戻り値は（マス → km、対象の線の総延長km）。"""
+def parse_rules(rules: list[str]) -> list[tuple[str, set[str]]]:
+    """["N13_002=1", "N13_004=5,6"] → [("N13_002", {"1"}), ("N13_004", {"5", "6"})]。"""
+    out = []
+    for r in rules:
+        key, _, vals = r.partition("=")
+        out.append((key, set(vals.split(","))))
+    return out
+
+
+def measure(features, field: str, values: set[str], require: list[tuple[str, set[str]]] = (),
+            exclude: list[tuple[str, set[str]]] = ()) -> tuple[dict[str, float], float]:
+    """対象の線をマスごとに測る。戻り値は（マス → km、対象の線の総延長km）。
+
+    require の条件をすべて満たし、exclude のどれにも当たらない線だけを使う。
+    """
     per_mesh: dict[str, float] = defaultdict(float)
     total = 0.0
     for feat in features:
-        if str((feat.get("properties") or {}).get(field)) not in values:
+        props = feat.get("properties") or {}
+        if str(props.get(field)) not in values:
+            continue
+        if any(str(props.get(k)) not in v for k, v in require):
+            continue
+        if any(str(props.get(k)) in v for k, v in exclude):
             continue
         for line in lines_of(feat.get("geometry")):
             for (x1, y1, *_), (x2, y2, *_) in zip(line, line[1:]):
@@ -132,13 +154,16 @@ def main() -> None:
     ap.add_argument("-o", "--out", default="data/road_length.json")
     ap.add_argument("--field", default="rdCtg", help="道路分類の属性名")
     ap.add_argument("--values", default="1", help="使う道路分類（カンマ区切り）")
+    ap.add_argument("--require", action="append", default=[], help="さらに満たす条件（例 N13_002=1）")
+    ap.add_argument("--exclude", action="append", default=[], help="除く条件（例 N13_004=5）")
     ap.add_argument("--inspect", action="store_true", help="属性を表示するだけ")
     args = ap.parse_args()
 
     if args.inspect:
         inspect(args.geojson, args.field)
         return
-    per_mesh, total = measure(read_features(args.geojson), args.field, set(args.values.split(",")))
+    per_mesh, total = measure(read_features(args.geojson), args.field, set(args.values.split(",")),
+                              parse_rules(args.require), parse_rules(args.exclude))
     if not per_mesh:
         raise SystemExit(f"{args.field} が {args.values} の線がありません。--inspect で属性名を確かめてください。")
     data = {
@@ -146,6 +171,8 @@ def main() -> None:
         "license": "CC BY 4.0",
         "field": args.field,
         "values": args.values,
+        "require": args.require,
+        "exclude": args.exclude,
         "totalKm": round(total, 1),
         "meshKm": {m: round(km, 4) for m, km in sorted(per_mesh.items())},
     }

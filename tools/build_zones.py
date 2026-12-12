@@ -105,15 +105,18 @@ def load_road_length(path: str | None) -> dict[str, float]:
         return json.load(fp)["meshKm"]
 
 
-def zone_length(lengths: dict[str, float], code: str, min_km: float) -> float:
-    """マスの中の道路延長（km）。長さの表がない・マスが表にないときは 1km とみなす。
+def zone_length(lengths: dict[str, float], code: str, min_km: float, max_km: float = 1.5) -> float:
+    """マスの中の道路延長（km）。長さの表がないときは 1km とみなす。
 
-    記録の位置はキロポストから出しているため、線から少しずれて隣のマスに入ることがある。
-    長さが極端に短いと率が跳ねるので min_km を下限にする。
+    - 下限 min_km：記録の位置はキロポストから出しているため、線から少しずれて隣のマスに
+      入ることがある。長さが極端に短いと率が跳ねるので下限を置く（表にないマスも下限の値）
+    - 上限 max_km：1本の道がマスを横切る長さは多くても1.5km程度。それより長いマスは
+      別の国道の並走・上下線が別の線・ランプなどを足し込んでいて、交通量は1区間分しか
+      掛けないため台キロが大きくなりすぎる（バックテストで上限1.5kmが最もよかった。#12）
     """
     if not lengths:
         return 1.0
-    return max(lengths.get(code, 0.0), min_km)
+    return min(max(lengths.get(code, 0.0), min_km), max_km)
 
 
 def route_name(number: str) -> str:
@@ -136,6 +139,7 @@ def main() -> None:
     ap.add_argument("--prior", type=float, default=2.0, help="平均に寄せる強さ（件）")
     ap.add_argument("--road-length", help="マスごとの国道の長さ（road_length.py の出力）。省略時は1km")
     ap.add_argument("--min-length", type=float, default=0.2, help="道路延長の下限（km）")
+    ap.add_argument("--max-length", type=float, default=1.5, help="道路延長の上限（km）")
     args = ap.parse_args()
 
     census = load_census(args.census, args.encoding)
@@ -186,7 +190,7 @@ def main() -> None:
         traffic = ratio = None
         if sections[code]:
             traffic = census[sections[code].most_common(1)[0][0]][0]
-            e = traffic * 365 * n_years * zone_length(lengths, code, args.min_length) / VKM
+            e = traffic * 365 * n_years * zone_length(lengths, code, args.min_length, args.max_length) / VKM
             rate = (kills + args.prior) / (e + args.prior / baseline)
             ratio = round(rate / baseline, 3)
         zones.append({

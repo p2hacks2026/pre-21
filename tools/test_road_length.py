@@ -49,6 +49,14 @@ class MeasureTest(unittest.TestCase):
         self.assertAlmostEqual(total, rl.distance_km(141.30, 43.06, 141.31, 43.06), places=6)
         self.assertAlmostEqual(sum(per_mesh.values()), total, places=9)
 
+    def test_require_and_exclude(self):
+        def f(t, st):
+            return {"properties": {"rdCtg": "1", "t": t, "s": st},
+                    "geometry": {"type": "LineString", "coordinates": [[141.30, 43.06], [141.31, 43.06]]}}
+        feats = [f("1", "1"), f("3", "1"), f("1", "5")]
+        _, total = rl.measure(feats, "rdCtg", {"1"}, rl.parse_rules(["t=1"]), rl.parse_rules(["s=5"]))
+        self.assertAlmostEqual(total, rl.distance_km(141.30, 43.06, 141.31, 43.06), places=6)
+
     def test_multilinestring_and_z(self):
         feats = [{"properties": {"rdCtg": 1}, "geometry": {"type": "MultiLineString", "coordinates": [
             [[141.30, 43.06, 0], [141.30, 43.07, 0]], [[141.40, 43.06], [141.40, 43.07]]]}}]

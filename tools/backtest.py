@@ -132,7 +132,7 @@ def period_years(window: Window, fix: bool) -> float:
 
 
 def fit(train: list[Record], window: Window, census: dict, cfg: Config,
-        lengths: dict[str, float] | None = None, min_km: float = 0.2) -> Model:
+        lengths: dict[str, float] | None = None, min_km: float = 0.2, max_km: float = 1.5) -> Model:
     """学習期間の記録だけから式を作る。検証期間のデータはここには渡さない。"""
     n_years = period_years(window, cfg.month_fix)
     weights = month_weights(train, window, cfg.month_fix)
@@ -140,7 +140,7 @@ def fit(train: list[Record], window: Window, census: dict, cfg: Config,
     if cfg.unit == "mesh":
         traffic = mesh_traffic(train, census)
         table = lengths if cfg.road_length else {}
-        vkm_year = {z: t * DAYS * zone_length(table or {}, z, min_km) for z, t in traffic.items()}
+        vkm_year = {z: t * DAYS * zone_length(table or {}, z, min_km, max_km) for z, t in traffic.items()}
     else:
         vkm_year = {sec: t * length * DAYS for sec, (t, length) in census.items()}
     kills = Counter(zone_of(r, cfg.unit) for r in train)
@@ -343,10 +343,10 @@ def bootstrap(evals: list[Evaluation], share: float, b: int, ref: int, seed: int
 
 def run_split(records: list[Record], census: dict, train_w: Window, test_w: Window,
               configs: list[Config], lengths: dict[str, float] | None = None,
-              min_km: float = 0.2) -> list[Evaluation]:
+              min_km: float = 0.2, max_km: float = 1.5) -> list[Evaluation]:
     train = in_window(records, train_w)
     test = in_window(records, test_w)
-    return [evaluate(fit(train, train_w, census, cfg, lengths, min_km), test, test_w, census) for cfg in configs]
+    return [evaluate(fit(train, train_w, census, cfg, lengths, min_km, max_km), test, test_w, census) for cfg in configs]
 
 
 def default_configs(with_length: bool = False) -> list[Config]:
@@ -444,6 +444,7 @@ def main() -> None:
     ap.add_argument("--json", help="集計値を JSON でも書き出す")
     ap.add_argument("--road-length", help="マスごとの国道の長さ（road_length.py の出力、#12）")
     ap.add_argument("--min-length", type=float, default=0.2, help="道路延長の下限（km）")
+    ap.add_argument("--max-length", type=float, default=1.5, help="道路延長の上限（km）")
     args = ap.parse_args()
     lengths = load_road_length(args.road_length)
 
@@ -457,7 +458,7 @@ def main() -> None:
     out_json: dict = {}
     roll: dict[str, list[Evaluation]] = {}
     for name, (train_w, test_w) in splits().items():
-        evals = run_split(records, census, train_w, test_w, configs, lengths, args.min_length)
+        evals = run_split(records, census, train_w, test_w, configs, lengths, args.min_length, args.max_length)
         if name.startswith("main"):
             boot = bootstrap(evals, 0.05, args.bootstrap, ref) if args.bootstrap else None
             print_main(name, evals, boot)
@@ -469,7 +470,7 @@ def main() -> None:
 
     kfold: dict[str, list[Evaluation]] = {}
     for name, (train_w, test_w) in kfold_splits().items():
-        kfold[name] = run_split(records, census, train_w, test_w, configs, lengths, args.min_length)
+        kfold[name] = run_split(records, census, train_w, test_w, configs, lengths, args.min_length, args.max_length)
         out_json[name] = {"summary": [summarize(ev) for ev in kfold[name]]}
     print_compact("補助：年ごとのk分割（1年をテスト、残り5年で作る）", kfold, configs)
 
