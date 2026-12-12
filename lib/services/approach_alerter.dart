@@ -140,6 +140,10 @@ class ApproachAlerter {
   /// この距離（m）より近ければ区間の中にいるとみなす。
   static const insideM = 50.0;
 
+  /// 「次の危険区域」として示すのは、縁までこの距離（m）以内の区間だけ。
+  /// 遠く離れた区域（函館で走り始めて苫小牧の区域など）を出さないため。
+  static const nextRangeM = 10000.0;
+
   /// 区間のどの区域からもこの距離（m）より離れたら、区間を抜けたとみなす。
   /// GPS の揺れで「抜けた」「入った」を繰り返さないよう、[insideM] より大きくする。
   static const exitMarginM = 300.0;
@@ -242,6 +246,11 @@ class ApproachAlerter {
       justExited = true;
     }
   }
+
+  /// 走行画面に「次の危険区域」として示す区間。周囲 [nextRangeM] 以内に
+  /// 通知対象（[minLevel] 以上）の区間がなければ null。
+  DangerStretch? get nextStretch =>
+      stretches.where((s) => s.distanceToEdgeM <= nextRangeM).firstOrNull;
 
   /// 今いる危険区間。区間の外なら null。
   DangerStretch? get currentStretch =>
