@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../models/zone_data.dart';
 import '../services/drive_monitor.dart';
 import '../services/risk_engine.dart';
+import '../services/sightings_service.dart';
 import '../ui/glyphs.dart';
 import '../ui/map_parts.dart';
 import '../ui/theme.dart';
@@ -14,14 +15,17 @@ import 'heatmap_layer.dart';
 import 'help_screen.dart';
 import 'risk_style.dart';
 
-enum _MapView { risk, kills }
+enum _MapView { risk, kills, camera }
 
-/// 地図 (F5)。危険度（通知の基準）と事故件数を切り替えて表示する。
+/// 地図 (F5)。危険度（通知の基準）、事故件数、カメラで見つけたシカを切り替えて表示する。
 /// 縮小時はヒートマップ、拡大すると区域（約1km四方）ごとに表示する。
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key, required this.monitor});
+  const MapScreen({super.key, required this.monitor, this.sightingsService});
 
   final DriveMonitor monitor;
+
+  /// カメラで見つけたシカを取るサービス。テストで差し替える。省略したら本番のサーバーを使う。
+  final SightingsService? sightingsService;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -40,6 +44,47 @@ class _MapScreenState extends State<MapScreen> {
   var _view = _MapView.risk;
   var _detail = false;
   Position? _lastKnown;
+
+  /// カメラで見つけたシカ（サーバーの公開データ）。「カメラ」を選んだときに取る。
+  static const _sightingDays = 90;
+  static const _sightingsMaxAge = Duration(minutes: 5);
+  late final _sightingsService = widget.sightingsService ?? SightingsService();
+  Sightings? _sightings;
+  bool _sightingsLoading = false;
+  bool _sightingsFailed = false;
+
+  @override
+  void dispose() {
+    if (widget.sightingsService == null) _sightingsService.close();
+    super.dispose();
+  }
+
+  Future<void> _loadSightings() async {
+    if (_sightingsLoading) return;
+    setState(() {
+      _sightingsLoading = true;
+      _sightingsFailed = false;
+    });
+    try {
+      final s = await _sightingsService.fetch(days: _sightingDays);
+      if (!mounted) return;
+      setState(() => _sightings = s);
+    } catch (e) {
+      debugPrint('sightings fetch failed: $e');
+      if (!mounted) return;
+      setState(() => _sightingsFailed = true);
+    } finally {
+      if (mounted) setState(() => _sightingsLoading = false);
+    }
+  }
+
+  void _select(_MapView v) {
+    setState(() => _view = v);
+    final s = _sightings;
+    if (v == _MapView.camera && (s == null || DateTime.now().difference(s.fetchedAt) > _sightingsMaxAge)) {
+      _loadSightings();
+    }
+  }
 
   late final List<HeatPoint> _killPoints = [
     for (final z in monitor.data.zones) HeatPoint(LatLng(z.lat, z.lon), z.kills.toDouble()),
@@ -121,6 +166,17 @@ class _MapScreenState extends State<MapScreen> {
                     minMax: 20,
                   ),
                 if (_view == _MapView.kills && _detail) PolygonLayer(polygons: _killCells),
+                // カメラの検出は約1kmのマスの中心に丸めてあるので、拡大してもヒートマップのまま
+                if (_view == _MapView.camera && _sightings != null)
+                  HeatmapLayer(
+                    points: [
+                      for (final c in _sightings!.cells) HeatPoint(c.point, c.count.toDouble()),
+                    ],
+                    mode: HeatmapMode.density,
+                    colors: cameraColors,
+                    minRadiusM: 700,
+                    minMax: 5,
+                  ),
                 if (_view == _MapView.risk && !_detail)
                   HeatmapLayer(
                     points: [
@@ -183,9 +239,11 @@ class _MapScreenState extends State<MapScreen> {
                             padding: compact
                                 ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
                                 : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            child: _view == _MapView.risk
-                                ? _riskLegend(compact: compact)
-                                : _killLegend(compact: compact),
+                            child: switch (_view) {
+                              _MapView.risk => _riskLegend(compact: compact),
+                              _MapView.kills => _killLegend(compact: compact),
+                              _MapView.camera => _cameraLegend(compact: compact),
+                            },
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -205,9 +263,11 @@ class _MapScreenState extends State<MapScreen> {
   Widget _header(BuildContext context, {required bool compact}) {
     final c = context.shika;
     final now = DateTime.now();
-    final subtitle = _view == _MapView.risk
-        ? '${now.month}/${now.day}の危険度（気象：${monitor.weather?.conditionLabel ?? '未取得'}）'
-        : 'シカの事故件数（${_detail ? '約1km四方、' : ''}${monitor.data.period.replaceAll('-', '〜')}年）';
+    final subtitle = switch (_view) {
+      _MapView.risk => '${now.month}/${now.day}の危険度（気象：${monitor.weather?.conditionLabel ?? '未取得'}）',
+      _MapView.kills => 'シカの事故件数（${_detail ? '約1km四方、' : ''}${monitor.data.period.replaceAll('-', '〜')}年）',
+      _MapView.camera => 'カメラで見つけたシカ（直近$_sightingDays日、約1km四方ごと）',
+    };
     return MapPanel(
       radius: compact ? 16 : 22,
       padding: compact ? const EdgeInsets.fromLTRB(12, 4, 2, 8) : const EdgeInsets.fromLTRB(16, 12, 6, 12),
@@ -231,14 +291,18 @@ class _MapScreenState extends State<MapScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: Row(children: [
-              for (final (v, label) in const [(_MapView.risk, '危険度'), (_MapView.kills, '事故件数')]) ...[
-                if (v == _MapView.kills) const SizedBox(width: 8),
+              for (final (v, label) in const [
+                (_MapView.risk, '危険度'),
+                (_MapView.kills, '事故件数'),
+                (_MapView.camera, 'カメラ'),
+              ]) ...[
+                if (v != _MapView.risk) const SizedBox(width: 8),
                 Expanded(
                   child: _ToggleChip(
                     label: label,
                     compact: compact,
                     selected: _view == v,
-                    onTap: () => setState(() => _view = v),
+                    onTap: () => _select(v),
                   ),
                 ),
               ],
@@ -341,6 +405,82 @@ class _MapScreenState extends State<MapScreen> {
           _detail ? '約1km四方の区域ごとの件数' : '表示中の範囲で比べた多さ。拡大すると区域ごとの件数を表示',
           style: TextStyle(fontSize: 12, color: muted),
         ),
+      ],
+    );
+  }
+
+  Widget _cameraLegend({required bool compact}) {
+    final muted = context.shika.muted;
+    final scaleFont = compact ? 12.0 : 14.0;
+    final s = _sightings;
+    final String status;
+    if (_sightingsLoading) {
+      status = '読み込み中…（サーバーの起動に数十秒かかることがあります）';
+    } else if (_sightingsFailed) {
+      status = 'データを取得できませんでした';
+    } else if (s == null || s.cells.isEmpty) {
+      status = 'まだ検出がありません';
+    } else {
+      status = '計${s.total}頭・${s.cells.length}か所。カメラの ID や正確な位置は表示しません';
+    }
+    final scale = Row(children: [
+      Text('少ない', style: TextStyle(fontSize: scaleFont)),
+      const SizedBox(width: 6),
+      Expanded(
+        child: Container(
+          height: compact ? 8 : 10,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            gradient: const LinearGradient(colors: cameraColors),
+          ),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Text('多い', style: TextStyle(fontSize: scaleFont)),
+    ]);
+    final retry = _sightingsFailed && !_sightingsLoading
+        ? TextButton(
+            onPressed: _loadSightings,
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            child: const Text('再読み込み'),
+          )
+        : null;
+    if (compact) {
+      // 横向きは1行にまとめる。読めたときは目盛りと合計、そうでなければ状態を出す
+      final hasData = !_sightingsLoading && !_sightingsFailed && s != null && s.cells.isNotEmpty;
+      return Row(children: [
+        const Text('カメラの検出', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: hasData
+              ? Container(
+                  height: 8,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    gradient: const LinearGradient(colors: cameraColors),
+                  ),
+                )
+              : Text(status, style: TextStyle(fontSize: 11, color: muted)),
+        ),
+        if (hasData) ...[
+          const SizedBox(width: 8),
+          Text('計${s.total}頭・${s.cells.length}か所', style: TextStyle(fontSize: 11, color: muted)),
+        ],
+        ?retry,
+      ]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('カメラで見つけたシカの数', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        scale,
+        const SizedBox(height: 4),
+        Row(children: [
+          Expanded(child: Text(status, style: TextStyle(fontSize: 12, color: muted))),
+          ?retry,
+        ]),
       ],
     );
   }
