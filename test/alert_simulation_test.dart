@@ -58,10 +58,22 @@ _Result _simulate(
   double notifyKm = 5,
   double speedKmh = 50,
   bool useHeading = false,
+  double? alertAt,
 }) {
   final engine = RiskEngine(data);
   final when = DateTime(2026, 10, 15, 18);
-  final risks = [for (final z in data.zones) engine.evaluate(z, when, null)];
+  final risks = [
+    for (final z in data.zones)
+      if (engine.evaluate(z, when, null) case final r)
+        ZoneRisk(
+          zone: r.zone,
+          score: r.score,
+          level: r.level,
+          monthFactor: r.monthFactor,
+          weatherFactor: r.weatherFactor,
+          alert: r.score >= (alertAt ?? RiskEngine.alertAt),
+        ),
+  ];
   final alerter = ApproachAlerter(
     linkDistanceM: linkM,
     levelUpBypassesInterval: levelUp,
@@ -173,6 +185,9 @@ void main() {
   });
 
   test('国道44号のシミュレーション：進行方向を考えると、通り過ぎた区域や脇の区域で鳴らなくなる (#22)', () {
+    // 進行方向の効果を確かめたときの通知のしきい値（平均の6倍）に固定して比べる。
+    // しきい値を下げると区域が増えて区間がつながり、脇の区域との差が出にくくなるため (#8)。
+    const t = 6.0;
     String row(String name, _Result r) =>
         '$name\t${r.count}回\t入らなかった区間への通知 ${r.offRoute}回\t通知なしで入った区間 ${r.missed}回';
     final lines = <String>[];
@@ -187,8 +202,8 @@ void main() {
       '中ほどから西へ': route.sublist(0, mid + 1).reversed.toList(),
     };
     for (final MapEntry(key: dir, value: r) in cases.entries) {
-      final a = _simulate(data, r, linkM: 2000, intervalMin: 3);
-      final b = _simulate(data, r, linkM: 2000, intervalMin: 3, useHeading: true);
+      final a = _simulate(data, r, linkM: 2000, intervalMin: 3, alertAt: t);
+      final b = _simulate(data, r, linkM: 2000, intervalMin: 3, useHeading: true, alertAt: t);
       if (dir == '西→東') {
         without = a;
         withHeading = b;
@@ -202,8 +217,8 @@ void main() {
     expect(withHeading!.offRoute, lessThanOrEqualTo(without!.offRoute));
     expect(withHeading.missed, lessThanOrEqualTo(without.missed));
     final midEast = (
-      _simulate(data, cases['中ほどから東へ']!, linkM: 2000, intervalMin: 3),
-      _simulate(data, cases['中ほどから東へ']!, linkM: 2000, intervalMin: 3, useHeading: true),
+      _simulate(data, cases['中ほどから東へ']!, linkM: 2000, intervalMin: 3, alertAt: t),
+      _simulate(data, cases['中ほどから東へ']!, linkM: 2000, intervalMin: 3, useHeading: true, alertAt: t),
     );
     expect(midEast.$2.offRoute, lessThan(midEast.$1.offRoute));
   });

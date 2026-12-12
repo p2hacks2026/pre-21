@@ -54,7 +54,12 @@ class HelpScreen extends StatelessWidget {
               ]),
             ),
           const SizedBox(height: 4),
-          Text('「${RiskLevel.high.label}」以上の区域に近づくと通知します。', style: t.bodyMedium),
+          Text(
+            RiskEngine.alertAt == RiskEngine.highAt
+                ? '「${RiskLevel.high.label}」以上の区域に近づくと通知します。'
+                : '平均の ${x(RiskEngine.alertAt)}以上の区域に近づくと通知します。',
+            style: t.bodyMedium,
+          ),
           const SizedBox(height: 24),
           Text('夕方から夜の「シカが出やすい時間帯」', style: t.titleMedium),
           const SizedBox(height: 8),

@@ -18,14 +18,15 @@ enum RiskLevel {
 
 /// ある区域の、ある時点での危険度。
 class ZoneRisk {
-  const ZoneRisk({
+  ZoneRisk({
     required this.zone,
     required this.score,
     required this.level,
     required this.monthFactor,
     required this.weatherFactor,
     this.weather,
-  });
+    bool? alert,
+  }) : alert = alert ?? level >= RiskLevel.high;
 
   final RiskZone zone;
 
@@ -37,6 +38,10 @@ class ZoneRisk {
 
   /// この区域の判定に使った気象（区域の最寄りのアメダス）。取れていなければ null。
   final WeatherSnapshot? weather;
+
+  /// 通知の対象か (#8)。地図の色分け（[level]）とは別の基準 [RiskEngine.alertAt] で決める。
+  /// 省略したときは、危険度が「高」以上なら対象とする。
+  final bool alert;
 }
 
 /// 危険度の判定 (F3)。
@@ -54,6 +59,22 @@ class RiskEngine {
   static const mediumAt = 3.0;
   static const highAt = 6.0;
   static const veryHighAt = 12.0;
+
+  /// 通知のしきい値 (#8)。score がこの値以上の区域に近づいたら通知する。
+  ///
+  /// 地図の色分け（[mediumAt]・[highAt]・[veryHighAt]）とは目的が違うので分けている。
+  /// 地図は「どこがどのくらい危ないか」を見せる。通知は回数が多すぎると慣れて効かなくなるため、
+  /// 10月に100kmあたり5〜10回に収まり、走る距離のうち「危険区間」の中が3割までになる値にする。
+  /// チームで決めた平均の4倍（#75）。test/alert_budget_test.dart の結果で、10月に100kmあたり約7.5回、
+  /// 危険区間の中を走る割合が約30%。補正の強さ（#3）で倍率が変わったら、同じテストで確かめ直す。
+  static const alertAt = 4.0;
+
+  /// 地図の凡例に出す、通知の基準の説明。
+  static String get alertRuleLabel {
+    if (alertAt == highAt) return '「${RiskLevel.high.label}」以上で通知';
+    final v = alertAt == alertAt.roundToDouble() ? alertAt.toStringAsFixed(0) : alertAt.toStringAsFixed(1);
+    return '平均の$v倍以上で通知';
+  }
 
   static RiskLevel levelFor(double score) {
     if (score >= veryHighAt) return RiskLevel.veryHigh;
@@ -101,6 +122,7 @@ class RiskEngine {
       monthFactor: month,
       weatherFactor: wf,
       weather: weather,
+      alert: score >= alertAt,
     );
   }
 

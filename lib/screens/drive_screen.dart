@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 
 import '../services/caution_time.dart';
 import '../services/drive_monitor.dart';
-import '../services/risk_engine.dart';
 import '../services/weather_preview.dart';
 import '../ui/glyphs.dart';
 import '../ui/map_parts.dart';
@@ -79,7 +78,7 @@ class _DriveScreenState extends State<DriveScreen> {
       listenable: Listenable.merge([m, m.weatherPreview]),
       builder: (context, _) {
         final p = m.position;
-        final dangers = m.currentRisks().where((r) => r.level >= RiskLevel.high).toList();
+        final dangers = m.currentRisks().where((r) => r.alert).toList();
         return Scaffold(
           body: Stack(
             children: [

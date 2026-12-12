@@ -101,19 +101,41 @@ class DangerStretch {
 ///   間隔をあけている間に近づいた区間は、間隔が過ぎた時点でまだ通知距離内なら通知する。
 class ApproachAlerter {
   ApproachAlerter({
-    this.minLevel = RiskLevel.high,
+    this.urgencyScaleM,
+    this.urgencyBaseM = 1000,
+    this.alertAt = RiskEngine.alertAt,
     this.linkDistanceM = defaultLinkDistanceM,
     this.levelUpBypassesInterval = true,
     this.waitForHeading = false,
   });
 
+  /// 緊急度で鳴らすときの距離の目盛り（m） (#8)。null なら今までどおり、通知距離に入ったら鳴らす。
+  ///
+  /// 区域ごとに、縁から [urgencyBaseM] + [urgencyScaleM] × (score ÷ [alertAt] − 1) の距離
+  /// （通知距離が上限）まで近づいたら鳴らす。危険度が高い区域ほど早く、しきい値すれすれの区域は
+  /// [urgencyBaseM] まで近づいてから知らせる。区間の中では、いちばん早く鳴る区域に合わせる。
+  ///
+  /// 緊急度 = (score ÷ [alertAt]) ÷ (1 + (縁までの距離 − [urgencyBaseM]) ÷ [urgencyScaleM]) が
+  /// 1 以上になったら鳴らす、と言い換えられる。
+  final double? urgencyScaleM;
+
+  /// 緊急度で鳴らすときに、どの区域でも最低限これだけ手前で鳴らす距離（m）。
+  final double urgencyBaseM;
+
+  /// 通知のしきい値（score）。[ZoneRisk.alert] を決めたのと同じ値を渡す。
+  final double alertAt;
+
+  /// 区域 [a] で鳴らす距離（縁から、m）。
+  double triggerDistanceM(ZoneApproach a, double notifyDistanceM) {
+    final scale = urgencyScaleM;
+    if (scale == null) return notifyDistanceM;
+    return math.min(notifyDistanceM, urgencyBaseM + scale * (a.risk.score / alertAt - 1));
+  }
+
   /// true なら、進行方向がわかるまでは区間の中にいるときしか通知しない。
   /// 走行モードを道の途中で始めたとき、後ろの区域で鳴らないようにする (#22)。
   /// 区間の表示は、方向がわからない間も全方向で続ける。
   final bool waitForHeading;
-
-  /// この危険度以上の区域だけ通知する。
-  final RiskLevel minLevel;
 
   /// 区域の中心どうしがこの距離以内なら同じ区間にまとめる（m）。
   /// 約1kmメッシュで、斜め隣（約1.3km）と、1区域分の切れ目（約1.9km）までをつなぐ。
@@ -196,7 +218,7 @@ class ApproachAlerter {
 
     stretches = groupStretches([
       for (final a in approaches)
-        if (a.risk.level >= minLevel && a.isAhead(heading)) a,
+        if (a.risk.alert && a.isAhead(heading)) a,
     ], linkDistanceM);
 
     _trackInside(distance);
@@ -206,7 +228,7 @@ class ApproachAlerter {
       if (s.zones.any((z) => _alerted.contains(z.risk.zone.id))) {
         // 通知済みの区間が先へ延びても、新しい区間として鳴らさない
         _alerted.addAll(s.zones.map((z) => z.risk.zone.id));
-      } else if (s.distanceToEdgeM <= notifyDistanceM &&
+      } else if (s.zones.any((z) => z.distanceToEdgeM <= triggerDistanceM(z, notifyDistanceM)) &&
           (heading != null || !waitForHeading || s.distanceToEdgeM < insideM)) {
         pending.add(s);
       }
@@ -248,7 +270,7 @@ class ApproachAlerter {
   }
 
   /// 走行画面に「次の危険区域」として示す区間。周囲 [nextRangeM] 以内に
-  /// 通知対象（[minLevel] 以上）の区間がなければ null。
+  /// 通知対象（[ZoneRisk.alert]）の区間がなければ null。
   DangerStretch? get nextStretch =>
       stretches.where((s) => s.distanceToEdgeM <= nextRangeM).firstOrNull;
 

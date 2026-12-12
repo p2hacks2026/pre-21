@@ -333,7 +333,7 @@ class _MapScreenState extends State<MapScreen> {
         children: [
           const Text('危険度', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           ...items,
-          Text('「高」以上で通知', style: TextStyle(fontSize: 11, color: muted)),
+          Text(RiskEngine.alertRuleLabel, style: TextStyle(fontSize: 11, color: muted)),
         ],
       );
     }
@@ -349,7 +349,7 @@ class _MapScreenState extends State<MapScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             ...items,
-            Text('「高」以上で通知', style: TextStyle(fontSize: 12, color: muted)),
+            Text(RiskEngine.alertRuleLabel, style: TextStyle(fontSize: 12, color: muted)),
           ],
         ),
         const SizedBox(height: 4),
