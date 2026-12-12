@@ -1,0 +1,25 @@
+# Render の Blueprint：Web サービス（FastAPI）と Postgres をまとめて作る。
+# Render は Blueprint をリポジトリ直下の render.yaml から読むので、使うときはリポジトリ直下に置く
+# （または Blueprint を作る画面でこのファイルのパスを指定する）。手で作る手順は README を参照。
+services:
+  - type: web
+    name: shikadoko-backend
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: API_KEY
+        generateValue: true # 端末と閲覧で使う API キー。Render が乱数で作る
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shikadoko-db
+          property: connectionString
+
+databases:
+  - name: shikadoko-db
+    plan: free
