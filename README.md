@@ -2,7 +2,7 @@
 
 ## プロダクト名
 
-<img src="docs/images/icon.png" alt="しかどこのアイコン。角の生えたシカのキャラクターの顔" width="160">
+<img src="docs/images/icon.png" alt="しかどこのアイコン。角の生えたシカのキャラクターの顔" width="280">
 
 **しかどこ**
 
