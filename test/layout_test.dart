@@ -1,6 +1,7 @@
 // 実機（Pixel 10 相当）の縦横サイズで各画面を描き、はみ出し（RenderFlex overflow）が
 // 起きないことを確かめる（#40）。
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,7 +15,9 @@ import 'package:shikadoko/screens/sources_screen.dart';
 import 'package:shikadoko/services/alert_service.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
 import 'package:shikadoko/services/settings_store.dart';
+import 'package:shikadoko/services/weather_preview.dart';
 import 'package:shikadoko/ui/theme.dart';
+import 'package:shikadoko/ui/widgets.dart';
 
 ZoneDataset _dataset() => ZoneDataset(
   isSample: true,
@@ -112,6 +115,72 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('走行画面の上部カード右上に天気アイコンが大きく収まり、どの天気でもカードの高さが変わらない', (tester) async {
+        _setView(tester, device);
+        final m = await _monitor();
+        addTearDown(m.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildTheme(Brightness.dark),
+            home: DriveScreen(monitor: m),
+          ),
+        );
+        final (size, insets) = device;
+        final landscape = size.width > size.height;
+        // アイコンの最大の大きさ（66:52 の絵を縦は幅 72、横は幅 56 まで広げる）
+        final maxW = landscape ? 56.0 : 72.0;
+        final maxH = maxW * 52 / 66;
+        final safe = Rect.fromLTRB(insets.left, insets.top, size.width - insets.right, size.height - insets.bottom);
+
+        // 文字の列が低いカード（見出しと説明だけ）と、行が増えて高いカードの両方で確かめる
+        for (final error in [null, '気象データを取得できません（気象なしで判定中）']) {
+          m.weatherError = error;
+          double? panelHeight;
+          // null は実際の天気（テストでは未取得）
+          for (final preset in <WeatherPreset?>[null, ...WeatherPreset.values]) {
+            m.weatherPreview.value = preset;
+            await tester.pump();
+            final why = '$preset / error: ${error != null}';
+            expect(tester.takeException(), isNull, reason: why);
+
+            final icon = find.byWidgetPredicate(
+                (w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('drive-weather-'));
+            expect(icon, findsOneWidget, reason: why);
+            final scene = (tester.widget(icon).key! as ValueKey<String>).value;
+            final expected = switch (preset) {
+              null || WeatherPreset.waiting => 'waiting',
+              _ => preset.name,
+            };
+            expect(scene, 'drive-weather-$expected');
+
+            final panel = find.ancestor(of: icon, matching: find.byType(MapPanel)).first;
+            final p = tester.getRect(panel);
+            final r = tester.getRect(icon);
+            // カードの内側（余白は左右 16・上下 14、枠線 1）の右上に置き、システムのナビゲーションバーにかからない
+            final inner = Rect.fromLTRB(p.left + 17, p.top + 15, p.right - 17, p.bottom - 15);
+            expect(r.right, moreOrLessEquals(inner.right), reason: '$why icon $r / panel $p');
+            expect(r.top, moreOrLessEquals(inner.top), reason: '$why icon $r / panel $p');
+            expect(r.bottom, lessThanOrEqualTo(inner.bottom + 0.01), reason: '$why icon $r / panel $p');
+            expect(safe.contains(r.topLeft) && safe.contains(r.bottomRight), isTrue, reason: '$why icon $r / safe $safe');
+            // 内側の高さいっぱい（最大の大きさまで）に描く
+            expect(r.height, moreOrLessEquals(math.min(inner.height, maxH)), reason: '$why icon $r / panel $p');
+            expect(r.width, lessThanOrEqualTo(maxW + 0.01), reason: '$why icon $r');
+            if (error != null) {
+              // 文字の列が高ければ最大の大きさになる
+              expect(r.width, moreOrLessEquals(maxW), reason: '$why icon $r');
+            }
+            // カードの文字とは重ならない
+            for (final e in find.descendant(of: panel, matching: find.byType(Text)).evaluate()) {
+              final t = tester.getRect(find.byWidget(e.widget));
+              expect(t.overlaps(r), isFalse, reason: '$why text $t / icon $r');
+            }
+            // 天気を変えてもカードの高さは同じ
+            panelHeight ??= p.height;
+            expect(p.height, panelHeight, reason: why);
+          }
+        }
       });
 
       testWidgets('説明画面の最後の行がナビゲーションバーに隠れない', (tester) async {

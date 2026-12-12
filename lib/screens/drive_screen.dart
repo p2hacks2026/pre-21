@@ -8,9 +8,11 @@ import 'package:latlong2/latlong.dart';
 import '../services/caution_time.dart';
 import '../services/drive_monitor.dart';
 import '../services/risk_engine.dart';
+import '../services/weather_preview.dart';
 import '../ui/glyphs.dart';
 import '../ui/map_parts.dart';
 import '../ui/theme.dart';
+import '../ui/weather_art.dart';
 import '../ui/widgets.dart';
 import 'risk_style.dart';
 
@@ -73,7 +75,8 @@ class _DriveScreenState extends State<DriveScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: m,
+      // 設定画面の天気プレビューを切り替えたら、走行中のカードの天気アイコンにも反映する
+      listenable: Listenable.merge([m, m.weatherPreview]),
       builder: (context, _) {
         final p = m.position;
         final dangers = m.currentRisks().where((r) => r.level >= RiskLevel.high).toList();
@@ -175,37 +178,108 @@ class _DistancePanel extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: SizedBox(
         width: double.infinity,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        // 右上に天気アイコンを置く。文字はアイコンの幅を空けて折り返すので重ならない。
+        // アイコンは文字の列の高さに収まるよう縮むので、カードは高くならない
+        child: Stack(
           children: [
-            Row(children: [
-              Glyph(GlyphName.route, size: 18, color: c.muted),
-              const SizedBox(width: 8),
-              Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.muted)),
-            ]),
-            if (km != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(km, style: const TextStyle(fontSize: 44, height: 1, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 8),
-                    Text(unit, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
-                  ],
-                ),
-              ),
             Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(note, style: const TextStyle(fontSize: 15)),
+              padding: EdgeInsets.only(right: _WeatherIcon.widthOf(context) + 8),
+              child: _distanceColumn(c, title, km, unit, note),
             ),
-            if (monitor.weatherError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(monitor.weatherError!, style: TextStyle(fontSize: 13, color: c.muted)),
-              ),
+            Positioned(
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: _WeatherIcon.widthOf(context),
+              child: _WeatherIcon(monitor: monitor),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _distanceColumn(ShikaColors c, String title, String? km, String unit, String note) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          Glyph(GlyphName.route, size: 18, color: c.muted),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.muted)),
+          ),
+        ]),
+        if (km != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(km, style: const TextStyle(fontSize: 44, height: 1, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 8),
+                Text(unit, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(note, style: const TextStyle(fontSize: 15)),
+        ),
+        if (monitor.weatherError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(monitor.weatherError!, style: TextStyle(fontSize: 13, color: c.muted)),
+          ),
+      ],
+    );
+  }
+}
+
+/// 上部カード右上の、現在の天気だけを表すアイコン。ホームの天気カードと同じ 6 種類の絵と色を使う。
+///
+/// 運転中に目を引きすぎないよう動かさず、未取得のときは雲の線画を薄く出す。
+/// 与えられた枠（幅は [widthOf]、高さはカードの文字の列）に収まるいちばん大きな大きさで右上に描く。
+class _WeatherIcon extends StatelessWidget {
+  const _WeatherIcon({required this.monitor});
+
+  final DriveMonitor monitor;
+
+  /// アイコンの最大幅。縦向きは 72×57、横向きは地図を広く見せるため 56×44 まで。
+  static double widthOf(BuildContext context) =>
+      MediaQuery.orientationOf(context) == Orientation.landscape ? 56 : 72;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    final now = DateTime.now();
+    final preset = weatherPreviewEnabled ? monitor.weatherPreview.value : null;
+    final w = preset != null ? preset.snapshot(now) : monitor.weather;
+    final scene = WeatherScene.of(w, night: preset?.night ?? isNightAt(now));
+    final palette = WeatherPalette.of(scene, c);
+    final waiting = scene == WeatherScene.waiting;
+    const size = WeatherIconPainter.size;
+    return Semantics(
+      label: w == null ? '現在の天気：未取得' : '現在の天気：${w.conditionLabel}',
+      child: ExcludeSemantics(
+        child: Opacity(
+          opacity: waiting ? 0.45 : 1,
+          child: FittedBox(
+            alignment: Alignment.topRight,
+            child: CustomPaint(
+              key: ValueKey('drive-weather-${scene.name}'),
+              size: size,
+              painter: WeatherIconPainter(
+                scene: scene,
+                t: 0.3, // 「アニメーションを減らす」のときと同じ止め絵
+                accent: palette.accent,
+                cloudFill: waiting ? c.mapPanel : c.cloudFill,
+                cloudStroke: c.cloudStroke,
+                strokeScale: 1.4,
+              ),
+            ),
+          ),
         ),
       ),
     );
