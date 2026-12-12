@@ -64,9 +64,10 @@ class RiskEngine {
   ///
   /// 地図の色分け（[mediumAt]・[highAt]・[veryHighAt]）とは目的が違うので分けている。
   /// 地図は「どこがどのくらい危ないか」を見せる。通知は回数が多すぎると慣れて効かなくなるため、
-  /// 10月に100kmあたり5〜10回に収まる値から逆算して決める。値は補正の強さ（#3）が
-  /// 決まってから test/alert_budget_test.dart で決め直す。それまでは今までどおり「高」と同じ値。
-  static const alertAt = highAt;
+  /// 10月に100kmあたり5〜10回に収まり、走る距離のうち「危険区間」の中が3割までになる値にする。
+  /// チームで決めた平均の4倍（#75）。test/alert_budget_test.dart の結果で、10月に100kmあたり約7.5回、
+  /// 危険区間の中を走る割合が約30%。補正の強さ（#3）で倍率が変わったら、同じテストで確かめ直す。
+  static const alertAt = 4.0;
 
   /// 地図の凡例に出す、通知の基準の説明。
   static String get alertRuleLabel {

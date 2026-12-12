@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/drive_monitor.dart';
 import '../services/notify_sound.dart';
+import '../services/risk_engine.dart';
 import '../services/settings_store.dart';
 import '../services/weather_preview.dart';
 import '../ui/glyphs.dart';
@@ -238,7 +239,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: _testing ? null : () => _testNotification(delay: const Duration(seconds: 5)),
             ),
             _Note(
-              '走行中は画面を消しても、危険度「高」以上の区域に近づくと通知で知らせます。'
+              '走行中は画面を消しても、危険度が平均の${RiskEngine.alertAt.toStringAsFixed(0)}倍以上の区域に近づくと通知で知らせます。'
               'テストは走行中と同じ音・同じ通知の設定で鳴り、続けて距離の読み上げ（例：およそ 500メートル先）が流れます。'
               'マナーモードや端末の通知の設定で音が出ないことがあります。',
             ),

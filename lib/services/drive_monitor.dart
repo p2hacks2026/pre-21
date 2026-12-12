@@ -65,7 +65,7 @@ class DriveMonitor extends ChangeNotifier {
   Position? position;
   List<ZoneApproach> approaches = const [];
 
-  /// 危険度「高」以上の区域をまとめた危険区間（近い順）。走行画面の表示用。
+  /// 通知対象（[ZoneRisk.alert]）の区域をまとめた危険区間（近い順）。走行画面の表示用。
   List<DangerStretch> get stretches => _alerter.stretches;
   StationIndex? _stationIndex;
   ZoneWeather? _zoneWeather;
