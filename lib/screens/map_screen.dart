@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -142,7 +144,7 @@ class _MapScreenState extends State<MapScreen> {
           ..sort((a, b) => a.score.compareTo(b.score)); // 危険な区域を上に描く
         final pos = monitor.position ?? _lastKnown;
         // 横向きは高さが足りず、縦向きの大きさのパネルでは地図が半分近く隠れる。
-        // パネルを細く・小さくして、凡例は1行にまとめる（#48）。
+        // パネルを細く・小さくして凡例は1行にまとめ、走行画面と同じく左側に寄せて右の地図を空ける（#48）。
         final compact = MediaQuery.orientationOf(context) == Orientation.landscape;
         return Stack(
           children: [
@@ -215,44 +217,23 @@ class _MapScreenState extends State<MapScreen> {
             ),
             SafeArea(
               child: Padding(
-                padding: EdgeInsets.all(compact ? 10 : 14),
-                child: MapOverlayLayout(
-                  maxSideWidth: compact ? 300 : 440,
-                  top: Column(mainAxisSize: MainAxisSize.min, children: [
-                    if (monitor.data.isSample) ...[
-                      const ClipRRect(
-                        borderRadius: BorderRadius.all(Radius.circular(12)),
-                        child: SampleDataBanner(),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    _header(context, compact: compact),
-                  ]),
-                  bottom: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Align(alignment: Alignment.centerRight, child: OsmAttribution()),
-                    const SizedBox(height: 6),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Flexible(
-                          child: MapPanel(
-                            radius: compact ? 14 : 18,
-                            padding: compact
-                                ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
-                                : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            child: switch (_view) {
-                              _MapView.risk => _riskLegend(compact: compact),
-                              _MapView.kills => _killLegend(compact: compact),
-                              _MapView.camera => _cameraLegend(compact: compact),
-                            },
-                          ),
+                padding: EdgeInsets.all(compact ? _landscapePad : 14),
+                child: compact
+                    ? _landscapeOverlay(context)
+                    : MapOverlayLayout(
+                        top: _top(context, compact: false),
+                        // 凡例・現在地ボタン・出典を最下部の1行に揃え、地図の中央を空ける
+                        bottom: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(child: _legend(compact: false)),
+                            const SizedBox(width: 8),
+                            _LocateButton(onPressed: _locate),
+                            const SizedBox(width: 6),
+                            const OsmAttribution(stacked: true),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        _LocateButton(onPressed: _locate),
-                      ],
-                    ),
-                  ]),
-                ),
+                      ),
               ),
             ),
           ],
@@ -260,6 +241,75 @@ class _MapScreenState extends State<MapScreen> {
       },
     );
   }
+
+  static const _landscapePad = 10.0;
+  static const _landscapeGap = 6.0;
+
+  /// 横向きの左パネルの幅。走行画面と同じく画面の4割弱、狭い端末でも半分まで。
+  static double _panelWidth(double available) =>
+      math.min((available * 0.38).clamp(300.0, 360.0), available / 2);
+
+  /// 見出し（サンプルデータの注意と「衝突多発マップ」カード）。
+  Widget _top(BuildContext context, {required bool compact}) => Column(mainAxisSize: MainAxisSize.min, children: [
+        if (monitor.data.isSample) ...[
+          ClipRRect(
+            borderRadius: const BorderRadius.all(Radius.circular(12)),
+            child: SampleDataBanner(compact: compact),
+          ),
+          SizedBox(height: compact ? _landscapeGap : 8),
+        ],
+        _header(context, compact: compact),
+      ]);
+
+  /// 表示中のモードの凡例のカード。
+  Widget _legend({required bool compact}) => MapPanel(
+        key: const ValueKey('map-legend'),
+        radius: compact ? 14 : 18,
+        padding: compact
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: switch (_view) {
+          _MapView.risk => _riskLegend(compact: compact),
+          _MapView.kills => _killLegend(compact: compact),
+          _MapView.camera => _cameraLegend(compact: compact),
+        },
+      );
+
+  /// 横向き：走行画面と同じく左に情報・操作をまとめ、右は地図を広く見せる。
+  /// 左上に見出し、そのすぐ下に凡例と現在地ボタン、左下に出典。
+  /// 高さが足りないときは見出しの部分だけをスクロールし、凡例・現在地ボタン・出典は見えたままにする。
+  Widget _landscapeOverlay(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        return Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            key: const ValueKey('map-side-panel'),
+            width: _panelWidth(box.maxWidth),
+            height: box.maxHeight,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      // 凡例と現在地ボタンは常に見えるよう、足りないときは見出しの側だけをスクロールする
+                      Flexible(child: SingleChildScrollView(child: _top(context, compact: true))),
+                      const SizedBox(height: _landscapeGap),
+                      Row(children: [
+                        Expanded(child: _legend(compact: true)),
+                        const SizedBox(width: _landscapeGap),
+                        _LocateButton(onPressed: _locate),
+                      ]),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: _landscapeGap),
+                const OsmAttribution(),
+              ],
+            ),
+          ),
+        );
+      });
 
   Widget _header(BuildContext context, {required bool compact}) {
     final c = context.shika;

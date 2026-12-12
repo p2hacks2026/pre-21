@@ -92,6 +92,63 @@ void main() {
         });
       }
 
+      testWidgets('マップの凡例・現在地ボタン・出典が、縦は最下部の1行に、横は左側にまとまる', (tester) async {
+        _setView(tester, device);
+        final m = await _monitor();
+        addTearDown(m.dispose);
+        await tester.pumpWidget(ShikadokoApp(monitor: m));
+        await tester.tap(find.text('マップ').last);
+        await tester.pump();
+        final (size, insets) = device;
+        final landscape = size.width > size.height;
+        final safeLeft = insets.left, safeRight = size.width - insets.right;
+        for (final tab in ['危険度', '事故件数', 'カメラ']) {
+          await tester.tap(find.text(tab).first);
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: tab);
+
+          final header = tester.getRect(find.ancestor(of: find.text('衝突多発マップ'), matching: find.byType(MapPanel)));
+          final legend = tester.getRect(find.byKey(const ValueKey('map-legend')));
+          final locate = tester.getRect(find.byTooltip('現在地を中央に表示'));
+          final attribution = tester.getRect(find.ancestor(
+              of: find.text('© OpenStreetMap contributors'), matching: find.byType(Container)).first);
+          final nav = tester.getRect(find.byType(NavigationBar));
+          final why = '$tab legend $legend locate $locate attribution $attribution header $header nav $nav';
+
+          // どれも画面の左右の安全な範囲内で、ナビゲーションバーより上
+          for (final r in [header, legend, locate, attribution]) {
+            expect(r.left, greaterThanOrEqualTo(safeLeft), reason: why);
+            expect(r.right, lessThanOrEqualTo(safeRight), reason: why);
+            expect(r.bottom, lessThanOrEqualTo(nav.top), reason: why);
+          }
+          expect(legend.top, greaterThanOrEqualTo(header.bottom), reason: why);
+          expect(locate.left, greaterThanOrEqualTo(legend.right), reason: why);
+
+          if (!landscape) {
+            // 縦：凡例・現在地ボタン・出典の下端を揃え、出典は現在地ボタンの右
+            expect(find.byKey(const ValueKey('map-side-panel')), findsNothing);
+            expect(locate.bottom, moreOrLessEquals(legend.bottom), reason: why);
+            expect(attribution.bottom, moreOrLessEquals(legend.bottom), reason: why);
+            expect(attribution.left, greaterThanOrEqualTo(locate.right), reason: why);
+            expect(nav.top - legend.bottom, lessThanOrEqualTo(20), reason: why);
+            continue;
+          }
+          // 横：左のパネルに 見出し → 凡例と現在地ボタン → 出典（左下）の順。右の地図にはかからない
+          final panel = tester.getRect(find.byKey(const ValueKey('map-side-panel')));
+          expect(panel.right, lessThanOrEqualTo(safeLeft + (safeRight - safeLeft) / 2), reason: why);
+          for (final r in [header, legend, locate, attribution]) {
+            expect(r.left, greaterThanOrEqualTo(panel.left - 0.01), reason: why);
+            expect(r.right, lessThanOrEqualTo(panel.right + 0.01), reason: why);
+          }
+          expect(header.left, moreOrLessEquals(panel.left), reason: why);
+          expect(locate.right, moreOrLessEquals(panel.right), reason: why);
+          expect(attribution.left, moreOrLessEquals(panel.left), reason: why);
+          expect(attribution.bottom, moreOrLessEquals(panel.bottom), reason: why);
+          expect(attribution.top, greaterThanOrEqualTo(math.max(legend.bottom, locate.bottom)), reason: why);
+          expect(nav.top - attribution.bottom, lessThanOrEqualTo(20), reason: why);
+        }
+      });
+
       testWidgets('選択中タブのインジケーターがナビゲーションバーの枠内に収まる', (tester) async {
         _setView(tester, device);
         final m = await _monitor();
