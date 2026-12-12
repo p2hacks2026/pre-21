@@ -9,6 +9,9 @@ import '../ui/weather_art.dart';
 import '../ui/widgets.dart';
 import 'risk_style.dart';
 
+/// 天気がまだ取れていないときの案内。現在地はアプリの起動時から取り続けている。
+const waitingWeatherText = '現在地がわかると、近くのアメダスから取得します';
+
 /// ホーム（走行前チェック）：天気、今日の注意度、通知距離、走行開始。
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.monitor});
@@ -18,7 +21,8 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([monitor, monitor.settings, monitor.weatherPreview, monitor.cautionPreview]),
+      listenable: Listenable.merge(
+          [monitor, monitor.location, monitor.settings, monitor.weatherPreview, monitor.cautionPreview]),
       builder: (context, _) {
         final m = monitor;
         final c = context.shika;
@@ -121,8 +125,8 @@ class _WeatherPanel extends StatelessWidget {
     final vis = w?.visibilityM;
     final precip = w?.precip1hMm;
     final waitingText = preset == WeatherPreset.waiting
-        ? '走行を始めると、近くのアメダスから取得します'
-        : monitor.weatherError ?? '走行を始めると、近くのアメダスから取得します';
+        ? waitingWeatherText
+        : monitor.weatherError ?? monitor.location.problem?.message ?? waitingWeatherText;
 
     final card = AnimatedContainer(
       duration: const Duration(milliseconds: 500),
