@@ -22,20 +22,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  static String _description(double km) => switch (km) {
-        <= 1 => '区域の手前で知らせます',
-        <= 5 => '余裕をもって知らせます（おすすめ）',
-        _ => '早めに知らせます',
-      };
-
   static String _intervalTitle(int min) => min == 0 ? '制限なし' : '最短 $min分ごと';
-
-  static String _intervalDescription(int min) => switch (min) {
-        0 => '危険区間に近づくたびに知らせます',
-        SettingsStore.defaultIntervalMin => '鳴りすぎを防ぎます（おすすめ）',
-        < SettingsStore.defaultIntervalMin => '短い間隔で知らせます',
-        _ => '通知を少なめにします',
-      };
 
   late final TextEditingController _custom;
   late bool _customSelected;
@@ -157,14 +144,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     first: i == 0,
                     selected: !custom && current == km,
                     title: '${formatKm(km)}前',
-                    description: _description(km),
                     onTap: () => _selectPreset(km),
                   ),
                 _RadioRow(
                   first: false,
                   selected: custom,
                   title: '距離を入力',
-                  description: '${SettingsStore.minKm}〜${SettingsStore.maxKm.toInt()}km の間で指定できます',
                   onTap: _selectCustom,
                 ),
                 if (custom)
@@ -192,7 +177,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     first: i == 0,
                     selected: _s.alertIntervalMin == min,
                     title: _intervalTitle(min),
-                    description: _intervalDescription(min),
                     onTap: () => _s.setAlertIntervalMin(min),
                   ),
               ]),
@@ -239,9 +223,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: _testing ? null : () => _testNotification(delay: const Duration(seconds: 5)),
             ),
             _Note(
-              '走行中は画面を消しても、危険度が平均の${RiskEngine.alertAt.toStringAsFixed(0)}倍以上の区域に近づくと通知で知らせます。'
-              'テストは走行中と同じ音・同じ通知の設定で鳴り、続けて距離の読み上げ（例：およそ 500メートル先）が流れます。'
-              'マナーモードや端末の通知の設定で音が出ないことがあります。',
+              '走行中は画面を消しても、'
+              '${RiskEngine.alertAt == RiskEngine.highAt ? '危険度「${RiskLevel.high.label}」' : '危険度が平均の${RiskEngine.alertAt.toStringAsFixed(0)}倍'}'
+              '以上の区域に近づくと通知で知らせます。'
+              'マナーモードや端末の通知設定で音が出ないことがあります。',
             ),
             if (weatherPreviewEnabled) ...[
               const SizedBox(height: 28),
@@ -316,10 +301,10 @@ class _SoundStatusRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.shika;
     final s = sound;
-    final (title, detail) = switch ((enabled, s)) {
-      (false, _) => ('鳴らさない', '通知音はオフです'),
-      (true, null) => ('端末の標準の通知音', '${NotifySound.assetDir} に音声ファイルを置くと、独自の音声に変えられます'),
-      (true, final s?) => ('独自の音声：${s.fileName}', '${NotifySound.assetDir} の音声ファイルで鳴らします'),
+    final title = switch ((enabled, s)) {
+      (false, _) => '鳴らさない',
+      (true, null) => '端末の標準の通知音',
+      (true, final s?) => '独自の音声：${s.fileName}',
     };
     return Semantics(
       label: 'いまの通知音：$title',
@@ -336,8 +321,6 @@ class _SoundStatusRow extends StatelessWidget {
                 Text('いまの通知音', style: TextStyle(fontSize: 12, color: c.muted)),
                 const SizedBox(height: 2),
                 Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(detail, style: TextStyle(fontSize: 13, height: 1.5, color: c.muted)),
               ],
             ),
           ),
@@ -436,14 +419,12 @@ class _RadioRow extends StatelessWidget {
     required this.first,
     required this.selected,
     required this.title,
-    required this.description,
     required this.onTap,
   });
 
   final bool first;
   final bool selected;
   final String title;
-  final String description;
   final VoidCallback onTap;
 
   @override
@@ -457,8 +438,8 @@ class _RadioRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 72),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: first ? null : BoxDecoration(border: Border(top: BorderSide(color: c.edge))),
             child: Row(children: [
               Container(
@@ -479,14 +460,7 @@ class _RadioRow extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(description, style: TextStyle(fontSize: 13, color: c.muted)),
-                  ],
-                ),
+                child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ),
               if (selected) Glyph(GlyphName.check, size: 19, color: c.lime),
             ]),
