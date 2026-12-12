@@ -41,7 +41,7 @@ class SightingsService {
 
   /// サーバーの URL。`--dart-define=SHIKADOKO_API=https://...` で変えられる。
   static const defaultBaseUrl =
-      String.fromEnvironment('SHIKADOKO_API', defaultValue: 'https://shikadoko-backend.onrender.com');
+      String.fromEnvironment('SHIKADOKO_API', defaultValue: 'https://shikadoko-backend-qczn.onrender.com');
 
   /// Render の無料プランは、しばらく使われないと止まり、起動に数十秒かかる。
   static const timeout = Duration(seconds: 60);

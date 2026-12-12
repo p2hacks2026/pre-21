@@ -12,7 +12,7 @@
 #define WIFI_PASSPHRASE  "your-passphrase"
 
 // サーバー（Render の Web サービスのホスト名。https:// や / は付けない）
-#define API_HOST         "shikadoko-backend.onrender.com"
+#define API_HOST         "shikadoko-backend-qczn.onrender.com"
 
 // サーバーの環境変数 API_KEY と同じ値（90 文字以内）
 #define API_KEY          "change-me"
