@@ -38,13 +38,15 @@ class MapPanel extends StatelessWidget {
 /// 横向きでは上下に積むと地図が見えなくなるので、[top] を左上、[bottom] を右下に分ける。
 /// パネルのない部分は地図の操作をそのまま受ける。
 class MapOverlayLayout extends StatelessWidget {
-  const MapOverlayLayout({super.key, required this.top, required this.bottom});
+  const MapOverlayLayout({super.key, required this.top, required this.bottom, this.maxSideWidth = 440});
 
   final Widget top;
   final Widget bottom;
 
+  /// 横向きで左右に分けたときの、それぞれのパネルの最大幅。
+  final double maxSideWidth;
+
   static const _gap = 12.0;
-  static const _maxSideWidth = 440.0;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +61,7 @@ class MapOverlayLayout extends StatelessWidget {
           ],
         );
       }
-      final width = ((box.maxWidth - _gap) / 2).clamp(0.0, _maxSideWidth);
+      final width = ((box.maxWidth - _gap) / 2).clamp(0.0, maxSideWidth);
       return Stack(children: [
         Align(
           alignment: Alignment.topLeft,

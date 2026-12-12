@@ -90,8 +90,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // ホームのボタンで別の距離を選んだら、自由入力の選択は外れたものとして表示する
         final custom = _customSelected &&
             (_customError != null || SettingsStore.parseKm(_custom.text) == current);
+        // 横向きは左右に SafeArea の余白がつくので、画面内の余白を少し詰める（#48）
+        final side = MediaQuery.orientationOf(context) == Orientation.landscape ? 16.0 : 20.0;
         return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 23, 20, 18),
+          padding: EdgeInsets.fromLTRB(side, 23, side, 18),
           children: [
             const PageTitle('設定', subtitle: '表示と通知を変更できます'),
             const SizedBox(height: 24),
