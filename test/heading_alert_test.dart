@@ -150,4 +150,41 @@ void main() {
       expect(after, closeTo(300, 20));
     });
   });
+
+  group('次の危険区域は周囲10km以内だけ', () {
+    const lon0 = 144.0;
+
+    test('10km より遠い区間しかなければ、次の危険区域はない', () {
+      // 函館で走り始め、苫小牧の区域（約150km先）しかない状況の縮小版
+      final far = _zone('far', _lat, lon0 + 30 * _degLon1km);
+      final a = ApproachAlerter();
+      a.update([_seen(far, _lat, lon0)], 5000);
+      expect(a.stretches, isNotEmpty);
+      expect(a.nextStretch, isNull);
+    });
+
+    test('10km 以内にあれば、いちばん近い区間を示す', () {
+      final near = _zone('near', _lat, lon0 + 8 * _degLon1km); // 縁まで約7.5km
+      final far = _zone('far', _lat, lon0 + 30 * _degLon1km);
+      final a = ApproachAlerter();
+      a.update([_seen(near, _lat, lon0), _seen(far, _lat, lon0)], 5000);
+      expect(a.nextStretch?.nearest.risk.zone.id, 'near');
+    });
+
+    test('通知対象より低い危険度の区域は、10km 以内でも示さない', () {
+      final low = _zone('low', _lat, lon0 + 3 * _degLon1km);
+      final a = ApproachAlerter();
+      a.update([_seen(low, _lat, lon0, level: RiskLevel.medium)], 5000);
+      expect(a.nextStretch, isNull);
+    });
+
+    test('近づいて 10km を切ったら示す', () {
+      final z = _zone('z', _lat, lon0);
+      final a = ApproachAlerter();
+      a.update([_seen(z, _lat, lon0 - 12 * _degLon1km)], 5000, heading: 90);
+      expect(a.nextStretch, isNull);
+      a.update([_seen(z, _lat, lon0 - 9 * _degLon1km)], 5000, heading: 90);
+      expect(a.nextStretch?.nearest.risk.zone.id, 'z');
+    });
+  });
 }

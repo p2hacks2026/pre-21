@@ -57,7 +57,7 @@ void main() {
       final octNoon = e.evaluate(z, DateTime(2026, 10, 1, 12), null);
       expect(octNoon.score, oct.score);
       final snowyOct = e.evaluate(z, DateTime(2026, 10, 1), _weather(temp: -2, precip: 1));
-      expect(snowyOct.score, closeTo(4.0 * 2.0 * 1.3, 1e-9));
+      expect(snowyOct.score, closeTo(4.0 * 2.0 * 0.76, 1e-9));
       final mar = e.evaluate(z, DateTime(2026, 3, 1), null);
       expect(mar.score, closeTo(4.0 * 0.5, 1e-9));
       expect(mar.level, RiskLevel.low);

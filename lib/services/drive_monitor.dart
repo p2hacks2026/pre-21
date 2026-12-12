@@ -96,15 +96,17 @@ class DriveMonitor extends ChangeNotifier {
     return near.isEmpty ? null : near.first;
   }
 
-  /// 距離によらず、いちばん近い危険区間（走行画面の「次の危険区域まで」）。
-  DangerStretch? get nextStretch => stretches.firstOrNull;
+  /// 周囲10km以内でいちばん近い危険区間（走行画面の「次の危険区域まで」）。
+  /// 10km以内になければ null（「近くに危険区域はありません」）。
+  DangerStretch? get nextStretch => _alerter.nextStretch;
 
-  /// 距離によらず、前方でいちばん近い危険度「高」以上の区域。
+  /// 周囲10km以内で、前方でいちばん近い危険度「高」以上の区域。
   ZoneApproach? get nextDanger {
     ZoneApproach? best;
     for (final a in approaches) {
       if (a.risk.level >= _alerter.minLevel &&
           a.isAhead(heading) &&
+          a.distanceToEdgeM <= ApproachAlerter.nextRangeM &&
           (best == null || a.distanceToEdgeM < best.distanceToEdgeM)) {
         best = a;
       }
