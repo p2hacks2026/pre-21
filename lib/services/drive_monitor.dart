@@ -26,6 +26,7 @@ class DriveMonitor extends ChangeNotifier {
         _weather = weather ?? WeatherService() {
     _lastDistanceKm = settings.notifyDistanceKm;
     settings.addListener(_onSettingsChanged);
+    alerts.isSoundEnabled = () => settings.notifySound;
   }
 
   late double _lastDistanceKm;

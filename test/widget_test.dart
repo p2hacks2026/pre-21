@@ -13,7 +13,7 @@ import 'package:shikadoko/services/approach_alerter.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
 import 'package:shikadoko/screens/settings_screen.dart';
 import 'package:shikadoko/ui/theme.dart';
-import 'package:flutter/material.dart' show MaterialApp, Scaffold, Switch;
+import 'package:flutter/material.dart' show InkWell, MaterialApp, Scaffold, Switch;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
@@ -336,8 +336,23 @@ void main() {
     expect(settings.alertIntervalMin, 5);
     expect(settings.alertInterval, const Duration(minutes: 5));
 
-    await tester.tap(find.byType(Switch));
+    Finder switchIn(String title) => find.descendant(
+          of: find.ancestor(of: find.text(title), matching: find.byType(InkWell)).first,
+          matching: find.byType(Switch),
+        );
+
+    await tester.tap(switchIn('危険区間を抜けたら知らせる'));
     await tester.pump();
     expect(settings.notifyOnExit, isFalse);
+
+    // 通知音（#42）：音声ファイルがなければ標準の音、オフにすると「鳴らさない」と表示する
+    expect(settings.notifySound, isTrue);
+    expect(find.text('端末の標準の通知音'), findsOneWidget);
+    await tester.tap(switchIn('通知音を鳴らす'));
+    await tester.pump();
+    expect(settings.notifySound, isFalse);
+    expect(monitor.alerts.isSoundEnabled(), isFalse);
+    expect(find.text('鳴らさない'), findsOneWidget);
+    expect(find.text('通知のテスト再生'), findsOneWidget);
   });
 }

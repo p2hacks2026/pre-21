@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知音（#42）は名前で指定するので、リソースの縮小で消されないようにする。 -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/notify_se_*" />

@@ -69,6 +69,8 @@ flutter:
   assets:
     - assets/data/zones.json
     - assets/fonts/OFL.txt
+    # 通知音（#42）。ここに置いた音声ファイルで通知を鳴らす（置き方は assets/notify_se/README.md）
+    - assets/notify_se/
 
   # 日本語の字形で表示するため Noto Sans JP を同梱する（#38）。
   # 通信できない場所でも初回から使えるよう、実行時には取得しない。
