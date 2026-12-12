@@ -68,6 +68,7 @@ class RiskEngine {
       case WeatherCondition.rain:
         return 1.2;
       case WeatherCondition.clear:
+      case WeatherCondition.cloudy:
       case WeatherCondition.unknown:
       case null:
         return 1.0;

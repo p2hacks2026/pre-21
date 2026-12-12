@@ -12,6 +12,7 @@ import 'caution_time.dart';
 import 'heading_tracker.dart';
 import 'risk_engine.dart';
 import 'settings_store.dart';
+import 'weather_preview.dart';
 import 'weather_service.dart';
 
 /// 走行モード：位置を追い、危険区域に近づいたら通知する。
@@ -57,6 +58,12 @@ class DriveMonitor extends ChangeNotifier {
   List<DangerStretch> get stretches => _alerter.stretches;
   WeatherSnapshot? _lastWeather;
   String? weatherError;
+
+  /// 開発用：ホームの天気カードだけを決まった天気で表示する（判定には使わない）。
+  final weatherPreview = ValueNotifier<WeatherPreset?>(null);
+
+  /// 開発用：ホームの「今日の注意度」カードだけを決まった段階で表示する（判定には使わない）。
+  final cautionPreview = ValueNotifier<CautionLevel?>(null);
   String? error;
   DateTime? lastAlertAt;
   String? lastAlertText;
@@ -285,6 +292,8 @@ class DriveMonitor extends ChangeNotifier {
   @override
   void dispose() {
     settings.removeListener(_onSettingsChanged);
+    weatherPreview.dispose();
+    cautionPreview.dispose();
     _sub?.cancel();
     _weatherTimer?.cancel();
     super.dispose();

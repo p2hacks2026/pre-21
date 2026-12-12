@@ -95,6 +95,9 @@ class _MapScreenState extends State<MapScreen> {
         final risks = monitor.currentRisks().where((r) => r.level >= RiskLevel.medium).toList()
           ..sort((a, b) => a.score.compareTo(b.score)); // 危険な区域を上に描く
         final pos = monitor.position ?? _lastKnown;
+        // 横向きは高さが足りず、縦向きの大きさのパネルでは地図が半分近く隠れる。
+        // パネルを細く・小さくして、凡例は1行にまとめる（#48）。
+        final compact = MediaQuery.orientationOf(context) == Orientation.landscape;
         return Stack(
           children: [
             FlutterMap(
@@ -155,9 +158,10 @@ class _MapScreenState extends State<MapScreen> {
             ),
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
+                padding: EdgeInsets.all(compact ? 10 : 14),
+                child: MapOverlayLayout(
+                  maxSideWidth: compact ? 300 : 440,
+                  top: Column(mainAxisSize: MainAxisSize.min, children: [
                     if (monitor.data.isSample) ...[
                       const ClipRRect(
                         borderRadius: BorderRadius.all(Radius.circular(12)),
@@ -165,8 +169,9 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    _header(context),
-                    const Spacer(),
+                    _header(context, compact: compact),
+                  ]),
+                  bottom: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Align(alignment: Alignment.centerRight, child: OsmAttribution()),
                     const SizedBox(height: 6),
                     Row(
@@ -174,16 +179,20 @@ class _MapScreenState extends State<MapScreen> {
                       children: [
                         Flexible(
                           child: MapPanel(
-                            radius: 18,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            child: _view == _MapView.risk ? _riskLegend() : _killLegend(),
+                            radius: compact ? 14 : 18,
+                            padding: compact
+                                ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+                                : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            child: _view == _MapView.risk
+                                ? _riskLegend(compact: compact)
+                                : _killLegend(compact: compact),
                           ),
                         ),
                         const SizedBox(width: 8),
                         _LocateButton(onPressed: _locate),
                       ],
                     ),
-                  ],
+                  ]),
                 ),
               ),
             ),
@@ -193,29 +202,32 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _header(BuildContext context) {
+  Widget _header(BuildContext context, {required bool compact}) {
     final c = context.shika;
     final now = DateTime.now();
     final subtitle = _view == _MapView.risk
-        ? '${now.month}/${now.day}の危険度（気象：${monitor.weather?.condition.label ?? '未取得'}）'
+        ? '${now.month}/${now.day}の危険度（気象：${monitor.weather?.conditionLabel ?? '未取得'}）'
         : 'シカの事故件数（${_detail ? '約1km四方、' : ''}${monitor.data.period.replaceAll('-', '〜')}年）';
     return MapPanel(
-      padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+      radius: compact ? 16 : 22,
+      padding: compact ? const EdgeInsets.fromLTRB(12, 4, 2, 8) : const EdgeInsets.fromLTRB(16, 12, 6, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            const Expanded(
-              child: Text('衝突多発マップ', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            Expanded(
+              child: Text('衝突多発マップ',
+                  style: TextStyle(fontSize: compact ? 16 : 22, fontWeight: FontWeight.w700)),
             ),
             IconButton(
               onPressed: _openHelp,
               tooltip: '危険度の決め方',
-              icon: Glyph(GlyphName.info, size: 22, color: c.muted),
+              visualDensity: compact ? VisualDensity.compact : null,
+              icon: Glyph(GlyphName.info, size: compact ? 18 : 22, color: c.muted),
             ),
           ]),
-          Text(subtitle, style: TextStyle(fontSize: 14, color: c.muted)),
-          const SizedBox(height: 10),
+          Text(subtitle, style: TextStyle(fontSize: compact ? 12 : 14, color: c.muted)),
+          SizedBox(height: compact ? 6 : 10),
           Padding(
             padding: const EdgeInsets.only(right: 10),
             child: Row(children: [
@@ -224,6 +236,7 @@ class _MapScreenState extends State<MapScreen> {
                 Expanded(
                   child: _ToggleChip(
                     label: label,
+                    compact: compact,
                     selected: _view == v,
                     onTap: () => setState(() => _view = v),
                   ),
@@ -236,69 +249,101 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _riskLegend() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+  Widget _riskLegend({required bool compact}) {
+    final muted = context.shika.muted;
+    final items = [
+      for (final (l, size) in const [
+        (RiskLevel.medium, 8.0),
+        (RiskLevel.high, 11.0),
+        (RiskLevel.veryHigh, 14.0),
+      ])
+        _LegendItem(color: riskColor(l), label: l.label, size: compact ? size - 2 : size, round: true, compact: compact),
+    ];
+    if (compact) {
+      // 横向きは見出しと印を1行に並べ、補足は短くして地図を広く見せる
+      return Wrap(
+        spacing: 8,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          const Text('危険度', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 10,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final (l, size) in const [
-                (RiskLevel.medium, 8.0),
-                (RiskLevel.high, 11.0),
-                (RiskLevel.veryHigh, 14.0),
-              ])
-                _LegendItem(color: riskColor(l), label: l.label, size: size, round: true),
-              Text('「高」以上で通知', style: TextStyle(fontSize: 12, color: context.shika.muted)),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(_detail ? '区域をタップすると内訳を表示' : '拡大すると区域ごとに表示',
-              style: TextStyle(fontSize: 12, color: context.shika.muted)),
+          const Text('危険度', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          ...items,
+          Text('「高」以上で通知', style: TextStyle(fontSize: 11, color: muted)),
         ],
       );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('危険度', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ...items,
+            Text('「高」以上で通知', style: TextStyle(fontSize: 12, color: muted)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(_detail ? '区域をタップすると内訳を表示' : '拡大すると区域ごとに表示',
+            style: TextStyle(fontSize: 12, color: muted)),
+      ],
+    );
+  }
 
-  Widget _killLegend() => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('衝突件数', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 4),
-          if (_detail)
-            Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              children: [
-                for (final (_, label, color) in killBins) _LegendItem(color: color, label: label, size: 11),
-              ],
-            )
-          else
-            Row(children: [
-              const Text('少ない', style: TextStyle(fontSize: 14)),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Container(
-                  height: 10,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(5),
-                    gradient: LinearGradient(colors: [for (final (_, _, c) in killBins) c]),
-                  ),
+  Widget _killLegend({required bool compact}) {
+    final muted = context.shika.muted;
+    final scaleFont = compact ? 12.0 : 14.0;
+    final scale = _detail
+        ? Wrap(
+            spacing: compact ? 8 : 10,
+            runSpacing: compact ? 2 : 4,
+            children: [
+              for (final (_, label, color) in killBins)
+                _LegendItem(color: color, label: label, size: compact ? 9 : 11, compact: compact),
+            ],
+          )
+        : Row(children: [
+            Text('少ない', style: TextStyle(fontSize: scaleFont)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Container(
+                height: compact ? 8 : 10,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(5),
+                  gradient: LinearGradient(colors: [for (final (_, _, c) in killBins) c]),
                 ),
               ),
-              const SizedBox(width: 6),
-              const Text('多い', style: TextStyle(fontSize: 14)),
-            ]),
-          const SizedBox(height: 4),
-          Text(
-            _detail ? '約1km四方の区域ごとの件数' : '表示中の範囲で比べた多さ。拡大すると区域ごとの件数を表示',
-            style: TextStyle(fontSize: 12, color: context.shika.muted),
-          ),
-        ],
-      );
+            ),
+            const SizedBox(width: 6),
+            Text('多い', style: TextStyle(fontSize: scaleFont)),
+          ]);
+    if (compact) {
+      // 横向きは見出しと目盛りを1行に並べ、補足の文は省く
+      return Row(children: [
+        const Text('衝突件数', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 8),
+        Expanded(child: scale),
+      ]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('衝突件数', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        scale,
+        const SizedBox(height: 4),
+        Text(
+          _detail ? '約1km四方の区域ごとの件数' : '表示中の範囲で比べた多さ。拡大すると区域ごとの件数を表示',
+          style: TextStyle(fontSize: 12, color: muted),
+        ),
+      ],
+    );
+  }
 
   void _showZone(BuildContext context, ZoneRisk r) {
     String f(double v) => '×${v.toStringAsFixed(2)}';
@@ -318,7 +363,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             );
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -431,10 +476,11 @@ class _ZoneDot extends StatelessWidget {
 }
 
 class _ToggleChip extends StatelessWidget {
-  const _ToggleChip({required this.label, required this.selected, required this.onTap});
+  const _ToggleChip({required this.label, required this.selected, required this.onTap, this.compact = false});
 
   final String label;
   final bool selected;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -453,11 +499,11 @@ class _ToggleChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: SizedBox(
-            height: 40,
+            height: compact ? 32 : 40,
             child: Center(
               child: Text(label,
                   style: TextStyle(
-                      fontSize: 15,
+                      fontSize: compact ? 13 : 15,
                       fontWeight: FontWeight.w600,
                       color: selected ? c.selectedFg : c.muted)),
             ),
@@ -501,12 +547,19 @@ class _LocateButton extends StatelessWidget {
 }
 
 class _LegendItem extends StatelessWidget {
-  const _LegendItem({required this.color, required this.label, required this.size, this.round = false});
+  const _LegendItem({
+    required this.color,
+    required this.label,
+    required this.size,
+    this.round = false,
+    this.compact = false,
+  });
 
   final Color color;
   final String label;
   final double size;
   final bool round;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
@@ -519,7 +572,7 @@ class _LegendItem extends StatelessWidget {
             shape: round ? BoxShape.circle : BoxShape.rectangle,
           ),
         ),
-        const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 14)),
+        SizedBox(width: compact ? 3 : 4),
+        Text(label, style: TextStyle(fontSize: compact ? 12 : 14)),
       ]);
 }

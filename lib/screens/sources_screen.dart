@@ -12,7 +12,8 @@ class SourcesScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('データの出典')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        // 最後の行が Android のナビゲーションバーの裏に隠れないようにする（#39）
+        padding: const EdgeInsets.all(16) + MediaQuery.paddingOf(context).copyWith(top: 0),
         children: [
           if (isSample)
             Card(

@@ -32,6 +32,50 @@ class MapPanel extends StatelessWidget {
   }
 }
 
+/// 地図に重ねるパネルの配置。[top]（見出しなど）を上、[bottom]（操作部）を下に置く。
+///
+/// 高さが足りないときもはみ出さないよう、それぞれスクロールできるようにする（#40）。
+/// 横向きでは上下に積むと地図が見えなくなるので、[top] を左上、[bottom] を右下に分ける。
+/// パネルのない部分は地図の操作をそのまま受ける。
+class MapOverlayLayout extends StatelessWidget {
+  const MapOverlayLayout({super.key, required this.top, required this.bottom, this.maxSideWidth = 440});
+
+  final Widget top;
+  final Widget bottom;
+
+  /// 横向きで左右に分けたときの、それぞれのパネルの最大幅。
+  final double maxSideWidth;
+
+  static const _gap = 12.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth <= box.maxHeight) {
+        return Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(child: SingleChildScrollView(child: top)),
+            const SizedBox(height: _gap),
+            bottom,
+          ],
+        );
+      }
+      final width = ((box.maxWidth - _gap) / 2).clamp(0.0, maxSideWidth);
+      return Stack(children: [
+        Align(
+          alignment: Alignment.topLeft,
+          child: SingleChildScrollView(child: SizedBox(width: width, child: top)),
+        ),
+        Align(
+          alignment: Alignment.bottomRight,
+          child: SingleChildScrollView(reverse: true, child: SizedBox(width: width, child: bottom)),
+        ),
+      ]);
+    });
+  }
+}
+
 /// アイコンつきの小見出し（「通知距離」など）。
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {super.key, required this.glyph});
