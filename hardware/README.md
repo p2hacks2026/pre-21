@@ -17,6 +17,7 @@
 | `shika_camera/secrets.example.h` | Wi-Fi・サーバー・API キー・カメラの ID の見本。`secrets.h` にコピーして使う（`secrets.h` は Git に入れない） |
 | `shika_camera/SmarTori.h` | 自作の SD ボード用の補助。書き込みの直前だけ SD に給電・マウントし、終わったらすぐ切る（`mib-05/hardware/universe/SmarTori.h` と同じもの） |
 | `SubCore1/SubCore1.ino` | サブコア1用。GNSS（GPS とみちびき）で約1秒ごとに測位し、結果をメインコアへ送る（`mib-05` と同じ。コメントだけ変更） |
+| `Shikadoko.stl` | 3D プリント用のモデル（バイナリ形式の STL） |
 
 ## 動き
 
