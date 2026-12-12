@@ -79,6 +79,23 @@ class DriveMonitor extends ChangeNotifier {
   Position? get position => location.position;
   List<ZoneApproach> approaches = const [];
 
+  /// 「周囲の事故件数」を数える範囲（m）。ドライバーから「周りでどれくらい事故が
+  /// 起きているかを、走りながらいつも見たい」と聞いたので、走行画面に出す。
+  static const nearbyRadiusM = 10000.0;
+
+  /// 現在地から [nearbyRadiusM] 以内にある区域の、集計期間中のシカの事故件数の合計。
+  /// 現在地がまだ取れていなければ null。
+  int? nearbyKills;
+
+  /// [lat], [lon] から [radiusM] 以内に中心がある区域の件数（[RiskZone.kills]）を足す。
+  static int killsWithin(Iterable<RiskZone> zones, double lat, double lon, double radiusM) {
+    var total = 0;
+    for (final z in zones) {
+      if (distanceMeters(lat, lon, z.lat, z.lon) <= radiusM) total += z.kills;
+    }
+    return total;
+  }
+
   /// 通知対象（[ZoneRisk.alert]）の区域をまとめた危険区間（近い順）。走行画面の表示用。
   List<DangerStretch> get stretches => _alerter.stretches;
   StationIndex? _stationIndex;
@@ -184,6 +201,7 @@ class DriveMonitor extends ChangeNotifier {
     _heading.reset();
     _caution.reset();
     approaches = const [];
+    nearbyKills = null;
     _running = true;
     // 画面を消しても測位を続ける設定に切り替える（Android はフォアグラウンドサービス）
     await location.setDriveMode(true);
@@ -201,6 +219,7 @@ class DriveMonitor extends ChangeNotifier {
     if (!_running) return;
     _running = false;
     approaches = const [];
+    nearbyKills = null;
     await location.setDriveMode(false);
     notifyListeners();
   }
@@ -260,6 +279,7 @@ class DriveMonitor extends ChangeNotifier {
       for (final z in data.zones)
         _approach(p, z, engine.evaluate(z, now, zw?.forZone(z))),
     ];
+    nearbyKills = killsWithin(data.zones, p.latitude, p.longitude, nearbyRadiusM);
     final fresh = _alerter.update(
       approaches,
       settings.notifyDistanceM,
