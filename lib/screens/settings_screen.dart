@@ -216,8 +216,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _SwitchRow(
                   title: '通知音を鳴らす',
                   description: _s.notifySound
-                      ? '危険区域に近づくと、音とバイブレーションで知らせます'
-                      : '音は鳴らさず、通知とバイブレーションだけを出します',
+                      ? '危険区域に近づくと、音と距離の読み上げ、バイブレーションで知らせます'
+                      : '音も読み上げもせず、通知とバイブレーションだけを出します',
                   value: _s.notifySound,
                   onChanged: _s.setNotifySound,
                 ),
@@ -239,7 +239,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             _Note(
               '走行中は画面を消しても、危険度「高」以上の区域に近づくと通知で知らせます。'
-              'テストは走行中と同じ音・同じ通知の設定で鳴ります。'
+              'テストは走行中と同じ音・同じ通知の設定で鳴り、続けて距離の読み上げ（例：およそ 500メートル先）が流れます。'
               'マナーモードや端末の通知の設定で音が出ないことがあります。',
             ),
             if (weatherPreviewEnabled) ...[
