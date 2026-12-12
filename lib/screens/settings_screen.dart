@@ -28,6 +28,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _customSelected;
   String? _customError;
 
+  /// 通知距離・通知の間隔の選択肢を開いているか。画面を開いた直後は閉じておく。
+  bool _distanceOpen = false;
+  bool _intervalOpen = false;
+
   SettingsStore get _s => widget.monitor.settings;
 
   @override
@@ -85,6 +89,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() {
       _customSelected = false;
       _customError = null;
+      _distanceOpen = false;
     });
     _s.setNotifyDistanceKm(km);
   }
@@ -136,12 +141,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
             ),
             const SizedBox(height: 28),
-            const SectionTitle('通知距離', glyph: GlyphName.bell),
-            OutlinedCard(
-              child: Column(children: [
-                for (final (i, km) in SettingsStore.presetsKm.indexed)
+            _Collapsible(
+              title: '通知距離',
+              glyph: GlyphName.bell,
+              value: custom ? formatKm(current) : '${formatKm(current)}前',
+              open: _distanceOpen,
+              onToggle: () => setState(() => _distanceOpen = !_distanceOpen),
+              children: [
+                for (final km in SettingsStore.presetsKm)
                   _RadioRow(
-                    first: i == 0,
+                    first: false,
                     selected: !custom && current == km,
                     title: '${formatKm(km)}前',
                     onTap: () => _selectPreset(km),
@@ -166,24 +175,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (_) => _applyCustom(),
                     ),
                   ),
-              ]),
+              ],
             ),
             const SizedBox(height: 28),
-            const SectionTitle('通知の間隔', glyph: GlyphName.clock),
-            OutlinedCard(
-              child: Column(children: [
-                for (final (i, min) in SettingsStore.intervalPresetsMin.indexed)
+            _Collapsible(
+              title: '通知の間隔',
+              glyph: GlyphName.clock,
+              value: _intervalTitle(_s.alertIntervalMin),
+              open: _intervalOpen,
+              onToggle: () => setState(() => _intervalOpen = !_intervalOpen),
+              children: [
+                for (final min in SettingsStore.intervalPresetsMin)
                   _RadioRow(
-                    first: i == 0,
+                    first: false,
                     selected: _s.alertIntervalMin == min,
                     title: _intervalTitle(min),
-                    onTap: () => _s.setAlertIntervalMin(min),
+                    onTap: () {
+                      setState(() => _intervalOpen = false);
+                      _s.setAlertIntervalMin(min);
+                    },
                   ),
-              ]),
+              ],
             ),
-            _Note(
-              '続いている危険区域は1つの区間にまとめて1回だけ知らせます。'
-              '前回より危険度が高い区間の手前2kmまで来たときは、間隔を待たずに知らせます。',
+            // 補足は選択肢を開いているときだけ出し、閉じた状態の画面をすっきりさせる
+            _Reveal(
+              open: _intervalOpen,
+              child: const _Note(
+                '続いている危険区域は1つの区間にまとめて1回だけ知らせます。'
+                '前回より危険度が高い区間の手前2kmまで来たときは、間隔を待たずに知らせます。',
+              ),
             ),
             const SizedBox(height: 12),
             OutlinedCard(
@@ -259,6 +279,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+/// 開閉の動きの長さ。
+const _revealDuration = Duration(milliseconds: 220);
+
+/// [open] のときだけ [child] を出す。高さを滑らかに変えて開閉する。
+class _Reveal extends StatelessWidget {
+  const _Reveal({required this.open, required this.child});
+
+  final bool open;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+        duration: _revealDuration,
+        curve: Curves.easeInOut,
+        alignment: Alignment.topCenter,
+        child: open ? child : const SizedBox(width: double.infinity),
+      );
+}
+
+/// タップで開閉する選択肢のカード。閉じていても見出し行の右側に現在の設定値を出す。
+class _Collapsible extends StatelessWidget {
+  const _Collapsible({
+    required this.title,
+    required this.glyph,
+    required this.value,
+    required this.open,
+    required this.onToggle,
+    required this.children,
+  });
+
+  final String title;
+  final GlyphName glyph;
+  final String value;
+  final bool open;
+  final VoidCallback onToggle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    return OutlinedCard(
+      child: Column(children: [
+        Semantics(
+          button: true,
+          expanded: open,
+          label: '$title：$value',
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: onToggle,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 60),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(children: [
+                Glyph(glyph, size: 20, color: c.muted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 8),
+                Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.lime)),
+                const SizedBox(width: 4),
+                AnimatedRotation(
+                  turns: open ? 0.5 : 0,
+                  duration: _revealDuration,
+                  curve: Curves.easeInOut,
+                  child: Icon(Icons.expand_more, color: c.muted),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        _Reveal(open: open, child: Column(children: children)),
+      ]),
     );
   }
 }

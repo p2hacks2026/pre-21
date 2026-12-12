@@ -13,7 +13,7 @@ import 'package:shikadoko/services/approach_alerter.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
 import 'package:shikadoko/screens/settings_screen.dart';
 import 'package:shikadoko/ui/theme.dart';
-import 'package:flutter/material.dart' show InkWell, MaterialApp, Scaffold, Switch;
+import 'package:flutter/material.dart' show InkWell, MaterialApp, Scaffold, Switch, TextField;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
@@ -332,8 +332,11 @@ void main() {
     expect(settings.alertIntervalMin, SettingsStore.defaultIntervalMin);
     expect(settings.notifyOnExit, isTrue);
 
+    // 選択肢は折りたたまれているので、見出し行をタップして開いてから選ぶ
+    await tester.tap(find.text('通知の間隔'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('最短 5分ごと'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(settings.alertIntervalMin, 5);
     expect(settings.alertInterval, const Duration(minutes: 5));
 
@@ -355,5 +358,93 @@ void main() {
     expect(monitor.alerts.isSoundEnabled(), isFalse);
     expect(find.text('鳴らさない'), findsOneWidget);
     expect(find.text('通知のテスト再生'), findsOneWidget);
+  });
+
+  group('設定画面の折りたたみ', () {
+    Future<SettingsStore> pumpSettings(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final settings = await SettingsStore.load();
+      final monitor = DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService());
+      addTearDown(monitor.dispose);
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(body: SettingsScreen(monitor: monitor)),
+      ));
+      return settings;
+    }
+
+    testWidgets('初期状態では閉じていて、現在の設定値を見出しに出す', (tester) async {
+      final settings = await pumpSettings(tester);
+      expect(find.text('通知距離'), findsOneWidget);
+      expect(find.text('通知の間隔'), findsOneWidget);
+      // 現在値は見出しの1か所だけに出て、選択肢は出ていない
+      expect(find.text('${formatKm(settings.notifyDistanceKm)}前'), findsOneWidget);
+      expect(find.text('距離を入力'), findsNothing);
+      expect(find.text('最短 ${settings.alertIntervalMin}分ごと'), findsOneWidget);
+      expect(find.text('制限なし'), findsNothing);
+      expect(find.textContaining('続いている危険区域'), findsNothing);
+    });
+
+    testWidgets('通知距離：タップで開いて選ぶと閉じ、再タップで開閉できる', (tester) async {
+      final settings = await pumpSettings(tester);
+      await tester.tap(find.text('通知距離'));
+      await tester.pumpAndSettle();
+      expect(find.text('距離を入力'), findsOneWidget);
+      for (final km in SettingsStore.presetsKm) {
+        expect(find.text('${formatKm(km)}前'), findsWidgets);
+      }
+
+      final other = SettingsStore.presetsKm.firstWhere((km) => km != settings.notifyDistanceKm);
+      await tester.tap(find.text('${formatKm(other)}前'));
+      await tester.pumpAndSettle();
+      expect(settings.notifyDistanceKm, other);
+      // 選ぶと閉じて、見出しに新しい値が出る
+      expect(find.text('距離を入力'), findsNothing);
+      expect(find.text('${formatKm(other)}前'), findsOneWidget);
+
+      await tester.tap(find.text('通知距離'));
+      await tester.pumpAndSettle();
+      expect(find.text('距離を入力'), findsOneWidget);
+      await tester.tap(find.text('通知距離'));
+      await tester.pumpAndSettle();
+      expect(find.text('距離を入力'), findsNothing);
+    });
+
+    testWidgets('通知距離：「距離を入力」は開いたままにして入力でき、見出しに距離を出す', (tester) async {
+      final settings = await pumpSettings(tester);
+      await tester.tap(find.text('通知距離'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('距離を入力'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '2.5');
+      await tester.pumpAndSettle();
+      expect(settings.notifyDistanceKm, 2.5);
+      expect(find.text('距離を入力'), findsOneWidget);
+      expect(find.text('2.5km'), findsOneWidget);
+
+      await tester.tap(find.text('通知距離'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('2.5km'), findsOneWidget);
+    });
+
+    testWidgets('通知の間隔：開くと補足も出て、選ぶと閉じる', (tester) async {
+      final settings = await pumpSettings(tester);
+      await tester.tap(find.text('通知の間隔'));
+      await tester.pumpAndSettle();
+      expect(find.text('制限なし'), findsOneWidget);
+      expect(find.textContaining('続いている危険区域'), findsOneWidget);
+
+      await tester.tap(find.text('制限なし'));
+      await tester.pumpAndSettle();
+      expect(settings.alertIntervalMin, 0);
+      expect(find.text('制限なし'), findsOneWidget); // 見出しの現在値
+      expect(find.textContaining('続いている危険区域'), findsNothing);
+      expect(find.text('最短 3分ごと'), findsNothing);
+    });
   });
 }
