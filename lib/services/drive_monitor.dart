@@ -12,6 +12,7 @@ import 'caution_time.dart';
 import 'heading_tracker.dart';
 import 'risk_engine.dart';
 import 'settings_store.dart';
+import 'weather_cache.dart';
 import 'weather_preview.dart';
 import 'weather_service.dart';
 
@@ -22,8 +23,10 @@ class DriveMonitor extends ChangeNotifier {
     required this.settings,
     required this.alerts,
     WeatherService? weather,
+    WeatherCache? weatherCache,
   })  : engine = RiskEngine(data),
-        _weather = weather ?? WeatherService() {
+        _weather = weather ?? WeatherService(),
+        _weatherCache = weatherCache ?? WeatherCache() {
     _lastDistanceKm = settings.notifyDistanceKm;
     settings.addListener(_onSettingsChanged);
     alerts.isSoundEnabled = () => settings.notifySound;
@@ -36,6 +39,7 @@ class DriveMonitor extends ChangeNotifier {
   final AlertService alerts;
   final RiskEngine engine;
   final WeatherService _weather;
+  final WeatherCache _weatherCache;
   final _alerter = ApproachAlerter(waitForHeading: true);
   final _heading = HeadingTracker();
   final _caution = CautionWatcher();
@@ -43,7 +47,13 @@ class DriveMonitor extends ChangeNotifier {
   /// 進行方向（度、北が 0）。止まったまま走り出していないなどでわからなければ null。
   double? get heading => _heading.heading;
 
-  static const weatherInterval = Duration(minutes: 10);
+  /// 気象を取りに行く間隔。気象庁は定期的な自動収集を控えるよう求めているので、
+  /// 10分ごとだったのを30分ごとにした。アプリを開き直しても、この間隔より新しい
+  /// 保存分があれば取りに行かない (#14)。
+  static const weatherInterval = Duration(minutes: 30);
+
+  /// 取得に失敗したあと、この時間は取り直さない。
+  static const weatherRetryAfter = Duration(minutes: 10);
 
   /// これより古い気象は判定に使わない（気象係数 1.0 扱い）。
   static const weatherMaxAge = Duration(minutes: 60);
@@ -57,7 +67,15 @@ class DriveMonitor extends ChangeNotifier {
 
   /// 危険度「高」以上の区域をまとめた危険区間（近い順）。走行画面の表示用。
   List<DangerStretch> get stretches => _alerter.stretches;
-  WeatherSnapshot? _lastWeather;
+  StationIndex? _stationIndex;
+  ZoneWeather? _zoneWeather;
+  DateTime? _weatherFetchedAt;
+  DateTime? _weatherFailedAt;
+  bool _weatherCacheLoaded = false;
+  bool _weatherFetching = false;
+
+  /// 現在地付近の気象（ホームの天気カード用）。
+  WeatherSnapshot? _hereWeather;
   String? weatherError;
 
   /// 開発用：ホームの天気カードだけを決まった天気で表示する（判定には使わない）。
@@ -73,16 +91,24 @@ class DriveMonitor extends ChangeNotifier {
   /// 表示と通知だけに使い、危険度には影響しない。
   CautionPeriod? get caution => _caution.period;
 
-  /// 判定に使える（古すぎない）気象。取れていなければ null (N5)。
+  /// 現在地付近の気象（古すぎない分）。取れていなければ null (N5)。
   WeatherSnapshot? get weather {
-    final w = _lastWeather;
+    final w = _hereWeather;
     if (w == null) return null;
     if (DateTime.now().difference(w.observedAt) > weatherMaxAge) return null;
     return w;
   }
 
-  /// 現在時刻・気象での全区域の危険度（地図表示用）。
-  List<ZoneRisk> currentRisks() => engine.evaluateAll(DateTime.now(), weather);
+  /// 判定に使える（古すぎない）区域ごとの気象。取れていなければ null (N5)。
+  ZoneWeather? get zoneWeather {
+    final zw = _zoneWeather;
+    if (zw == null) return null;
+    if (DateTime.now().difference(zw.observedAt) > weatherMaxAge) return null;
+    return zw;
+  }
+
+  /// 現在時刻での全区域の危険度（地図表示用）。気象は区域ごとの最寄りのアメダス。
+  List<ZoneRisk> currentRisks() => engine.evaluateAll(DateTime.now(), zoneWeather?.forZone);
 
   /// 通知距離内にある危険度「高」以上の区域のうち、前方で最も近いもの。
   ZoneApproach? get nearestDanger {
@@ -238,10 +264,11 @@ class DriveMonitor extends ChangeNotifier {
     final p = position;
     if (p == null) return;
     final now = DateTime.now();
-    final w = weather;
+    final zw = zoneWeather;
+    if (zw != null) _hereWeather = zw.at(p.latitude, p.longitude);
     approaches = [
       for (final z in data.zones)
-        _approach(p, z, engine.evaluate(z, now, w)),
+        _approach(p, z, engine.evaluate(z, now, zw?.forZone(z))),
     ];
     final fresh = _alerter.update(
       approaches,
@@ -279,17 +306,63 @@ class DriveMonitor extends ChangeNotifier {
   }
 
   /// 気象が取れなくても止まらずに続ける (N5)。
+  ///
+  /// 前回の取得から [weatherInterval] たっていなければ取りに行かない。
+  /// 失敗したら [weatherRetryAfter] のあいだは取り直さない。
   Future<void> _refreshWeather() async {
-    final p = position;
-    if (p == null) return;
+    if (position == null || _weatherFetching) return;
+    _weatherFetching = true;
     try {
-      _lastWeather = await _weather.fetch(p.latitude, p.longitude);
-      weatherError = null;
-    } catch (e) {
-      weatherError = '気象データを取得できません（気象なしで判定中）';
-      debugPrint('weather fetch failed: $e');
+      await _loadWeatherCache();
+      final now = DateTime.now();
+      final fetched = _weatherFetchedAt;
+      final failed = _weatherFailedAt;
+      // タイマーの揺れで取りこぼさないよう、1分の余裕を見る
+      final fresh = fetched != null && now.difference(fetched) < weatherInterval - const Duration(minutes: 1);
+      final waiting = failed != null && now.difference(failed) < weatherRetryAfter;
+      if (!fresh && !waiting) {
+        try {
+          final obs = await _weather.fetch();
+          _useObservations(obs, now);
+          weatherError = null;
+          _weatherFailedAt = null;
+          unawaited(_weatherCache
+              .save(obs.only(_stationIndex!.usedBy(data.zones)), now)
+              .catchError((Object e) => debugPrint('weather cache save failed: $e')));
+        } catch (e) {
+          _weatherFailedAt = now;
+          weatherError = '気象データを取得できません（気象なしで判定中）';
+          debugPrint('weather fetch failed: $e');
+        }
+      }
+    } finally {
+      _weatherFetching = false;
     }
     _evaluate();
+  }
+
+  /// 保存してある観測所一覧と前回の観測値を、起動後に一度だけ読む。
+  Future<void> _loadWeatherCache() async {
+    if (_weatherCacheLoaded) return;
+    _weatherCacheLoaded = true;
+    try {
+      _weather.stations ??= await _weatherCache.loadStations();
+      final saved = await _weatherCache.loadObservations();
+      if (saved != null && _zoneWeather == null) {
+        _useObservations(saved.observations, saved.fetchedAt);
+      }
+    } catch (e) {
+      debugPrint('weather cache load failed: $e');
+    }
+  }
+
+  void _useObservations(AmedasObservations obs, DateTime fetchedAt) {
+    final index = _stationIndex;
+    if (index == null || !identical(index.stations, obs.stations)) {
+      _stationIndex = StationIndex(obs.stations);
+    }
+    _zoneWeather = ZoneWeather(obs, _stationIndex!);
+    _weatherFetchedAt = fetchedAt;
   }
 
   @override

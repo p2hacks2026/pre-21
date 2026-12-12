@@ -264,7 +264,7 @@ class _MapScreenState extends State<MapScreen> {
     final c = context.shika;
     final now = DateTime.now();
     final subtitle = switch (_view) {
-      _MapView.risk => '${now.month}/${now.day}の危険度（気象：${monitor.weather?.conditionLabel ?? '未取得'}）',
+      _MapView.risk => '${now.month}/${now.day}の危険度（気象：${monitor.zoneWeather != null ? '区域ごとの最寄りのアメダス' : '未取得'}）',
       _MapView.kills => 'シカの事故件数（${_detail ? '約1km四方、' : ''}${monitor.data.period.replaceAll('-', '〜')}年）',
       _MapView.camera => 'カメラで見つけたシカ（直近$_sightingDays日、約1km四方ごと）',
     };
@@ -540,6 +540,13 @@ class _MapScreenState extends State<MapScreen> {
                 Text(
                   '1台あたりの衝突しやすさ：平均の ${r.zone.rateRatio?.toStringAsFixed(1) ?? '−'}倍'
                   '（季節 ${f(r.monthFactor)} ／ 気象 ${f(r.weatherFactor)}）',
+                  style: TextStyle(fontSize: 14, color: c.muted),
+                ),
+                Text(
+                  r.weather == null
+                      ? '気象：未取得（気象なしで判定）'
+                      : '気象：${r.weather!.conditionLabel}'
+                          '（アメダス ${r.weather!.stationName}、約${r.weather!.stationDistanceKm.round()}km）',
                   style: TextStyle(fontSize: 14, color: c.muted),
                 ),
                 Text(

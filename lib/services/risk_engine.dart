@@ -24,6 +24,7 @@ class ZoneRisk {
     required this.level,
     required this.monthFactor,
     required this.weatherFactor,
+    this.weather,
   });
 
   final RiskZone zone;
@@ -33,6 +34,9 @@ class ZoneRisk {
   final RiskLevel level;
   final double monthFactor;
   final double weatherFactor;
+
+  /// この区域の判定に使った気象（区域の最寄りのアメダス）。取れていなければ null。
+  final WeatherSnapshot? weather;
 }
 
 /// 危険度の判定 (F3)。
@@ -96,11 +100,13 @@ class RiskEngine {
       level: levelFor(score),
       monthFactor: month,
       weatherFactor: wf,
+      weather: weather,
     );
   }
 
-  List<ZoneRisk> evaluateAll(DateTime now, WeatherSnapshot? weather) =>
-      [for (final z in data.zones) evaluate(z, now, weather)];
+  /// 全区域の危険度。気象は区域ごとに [weatherFor] で引く（null なら気象なし）。
+  List<ZoneRisk> evaluateAll(DateTime now, WeatherSnapshot? Function(RiskZone zone)? weatherFor) =>
+      [for (final z in data.zones) evaluate(z, now, weatherFor?.call(z))];
 }
 
 /// 2点間の距離（m、球面近似）。

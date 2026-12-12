@@ -21,7 +21,7 @@ flutter run
 | F1 接近通知 | `lib/services/approach_alerter.dart`（通知判定）、`lib/services/alert_service.dart`（通知音）。危険度「高」以上の区域に通知距離まで近づくと1回鳴らし、通知距離×1.2＋300m より離れたら再び通知できる |
 | F2 通知距離 | `lib/screens/settings_screen.dart`。1km / 5km / 10km / 入力（0.1〜50km） |
 | F3 危険度判定 | `lib/services/risk_engine.dart`。下記の式。説明画面は `lib/screens/help_screen.dart` |
-| F4 気象取得 | `lib/services/weather_service.dart`。アメダスの最新値を10分ごとに取得し、最寄りの観測所を使う |
+| F4 気象取得 | `lib/services/weather_service.dart`。アメダスの全観測所の最新値を30分ごとに取得し（端末に保存して使い回す）、区域ごとに最寄りの観測所の値を使う。視程は視程を観測している地点のうち40km以内の最寄りから取る（#14） |
 | F5 地図 | `lib/screens/map_screen.dart`。危険度と事故件数を切り替え。縮小時はヒートマップ（`lib/screens/heatmap_layer.dart`）、ズーム11以上で区域ごとの表示に切り替わり、危険度の区域をタップすると内訳を表示 |
 | N2 バックグラウンド | 上記「実行」を参照 |
 | N5 気象なし | 取得に失敗したり観測が60分より古かったりしたら、気象係数1.0で判定を続ける |
