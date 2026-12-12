@@ -5,12 +5,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shikadoko/main.dart';
 import 'package:shikadoko/models/weather.dart';
 import 'package:shikadoko/models/zone_data.dart';
+import 'package:shikadoko/screens/home_screen.dart';
 import 'package:shikadoko/services/alert_service.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
+import 'package:shikadoko/services/location_service.dart';
 import 'package:shikadoko/services/settings_store.dart';
 import 'package:shikadoko/services/weather_preview.dart';
 import 'package:shikadoko/services/weather_service.dart';
 import 'package:shikadoko/ui/weather_art.dart';
+
+import 'support/fake_location.dart';
 
 WeatherSnapshot _at(int hour, {double precip = 0, double? sun}) => WeatherSnapshot(
       observedAt: DateTime(2026, 12, 12, hour),
@@ -35,6 +39,7 @@ Future<DriveMonitor> _monitor() async {
     ),
     settings: settings,
     alerts: AlertService(),
+    location: LocationService(source: FakeLocationSource()),
   );
 }
 
@@ -108,7 +113,7 @@ void main() {
       addTearDown(m.dispose);
       await m.settings.setDarkTheme(dark);
       await tester.pumpWidget(ShikadokoApp(monitor: m));
-      expect(find.text('走行を始めると、近くのアメダスから取得します'), findsOneWidget);
+      expect(find.text(waitingWeatherText), findsOneWidget);
 
       for (final p in WeatherPreset.values) {
         m.weatherPreview.value = p;

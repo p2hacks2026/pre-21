@@ -10,6 +10,7 @@ import 'screens/map_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/alert_service.dart';
 import 'services/drive_monitor.dart';
+import 'services/location_service.dart';
 import 'services/settings_store.dart';
 import 'ui/glyphs.dart';
 import 'ui/theme.dart';
@@ -23,17 +24,52 @@ Future<void> main() async {
   await alerts.init();
   final settings = await SettingsStore.load();
   final data = await ZoneDataset.loadAsset();
-  final monitor = DriveMonitor(data: data, settings: settings, alerts: alerts);
+  final location = LocationService();
+  final monitor = DriveMonitor(data: data, settings: settings, alerts: alerts, location: location);
   runApp(ShikadokoApp(monitor: monitor));
 }
 
-class ShikadokoApp extends StatelessWidget {
+/// アプリのルート。起動した時点から破棄されるまで、全画面で使う現在地を取り続ける。
+class ShikadokoApp extends StatefulWidget {
   const ShikadokoApp({super.key, required this.monitor});
 
   final DriveMonitor monitor;
 
   @override
+  State<ShikadokoApp> createState() => _ShikadokoAppState();
+}
+
+class _ShikadokoAppState extends State<ShikadokoApp> with WidgetsBindingObserver {
+  LocationService get _location => widget.monitor.location;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // 走行開始を押した瞬間から現在地で始められるよう、起動直後から測位する
+    _location.start();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 設定アプリで許可や位置情報をオンにして戻ってきたら測位をやり直す。
+    // 許可のダイアログを閉じたときにも届くので、ここでは許可を求め直さない
+    if (state == AppLifecycleState.resumed && !_location.tracking) {
+      _location.start(request: false);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.monitor.stop();
+    _location.stop();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final monitor = widget.monitor;
     return ListenableBuilder(
       listenable: monitor.settings,
       builder: (context, _) => MaterialApp(

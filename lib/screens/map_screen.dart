@@ -2,11 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/zone_data.dart';
 import '../services/drive_monitor.dart';
+import '../services/location_service.dart';
 import '../services/risk_engine.dart';
 import '../services/sightings_service.dart';
 import '../services/zone_wording.dart';
@@ -46,7 +46,6 @@ class _MapScreenState extends State<MapScreen> {
   final _map = MapController();
   var _view = _MapView.risk;
   var _detail = false;
-  Position? _lastKnown;
 
   /// カメラで見つけたシカ（サーバーの公開データ）。「カメラ」を選んだときに取る。
   static const _sightingDays = 90;
@@ -114,35 +113,34 @@ class _MapScreenState extends State<MapScreen> {
         MaterialPageRoute<void>(builder: (_) => HelpScreen(data: monitor.data)),
       );
 
-  /// 現在地を中央に。走行中でなければ端末が覚えている最後の位置を使う。
+  /// 現在地を中央に。現在地はアプリの起動時から取り続けている（[DriveMonitor.location]）。
+  /// 権限がないなどで測位が止まっていたら、ここで改めて許可を求めて測位をやり直す。
   Future<void> _locate() async {
+    final location = monitor.location;
     var p = monitor.position;
-    if (p == null) {
-      try {
-        p = await Geolocator.getLastKnownPosition();
-      } catch (_) {
-        p = null;
-      }
+    LocationProblem? problem;
+    if (p == null && !location.tracking) {
+      problem = await location.start();
+      p = monitor.position;
     }
     if (!mounted) return;
     if (p == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('現在地がまだわかりません。走行を始めると表示します')),
+        SnackBar(content: Text(problem?.message ?? '現在地を取得中です。少し待ってからもう一度押してください')),
       );
       return;
     }
-    setState(() => _lastKnown = p);
     _map.move(LatLng(p.latitude, p.longitude), 12);
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: monitor,
+      listenable: Listenable.merge([monitor, monitor.location]),
       builder: (context, _) {
         final risks = monitor.currentRisks().where((r) => r.level >= RiskLevel.medium).toList()
           ..sort((a, b) => a.score.compareTo(b.score)); // 危険な区域を上に描く
-        final pos = monitor.position ?? _lastKnown;
+        final pos = monitor.position;
         // 横向きは高さが足りず、縦向きの大きさのパネルでは地図が半分近く隠れる。
         // パネルを細く・小さくして凡例は1行にまとめ、走行画面と同じく左側に寄せて右の地図を空ける（#48）。
         final compact = MediaQuery.orientationOf(context) == Orientation.landscape;

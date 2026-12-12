@@ -9,9 +9,12 @@ import 'package:shikadoko/models/zone_data.dart';
 import 'package:shikadoko/screens/map_screen.dart';
 import 'package:shikadoko/services/alert_service.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
+import 'package:shikadoko/services/location_service.dart';
 import 'package:shikadoko/services/settings_store.dart';
 import 'package:shikadoko/services/sightings_service.dart';
 import 'package:shikadoko/ui/theme.dart';
+
+import 'support/fake_location.dart';
 
 Future<DriveMonitor> _monitor() async {
   SharedPreferences.setMockInitialValues({});
@@ -34,7 +37,7 @@ Future<DriveMonitor> _monitor() async {
       ),
     ],
   );
-  return DriveMonitor(data: data, settings: settings, alerts: AlertService());
+  return DriveMonitor(data: data, settings: settings, alerts: AlertService(), location: LocationService(source: FakeLocationSource()));
 }
 
 Widget _app(DriveMonitor m, SightingsService s) => MaterialApp(
