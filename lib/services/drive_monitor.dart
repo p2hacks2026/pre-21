@@ -91,6 +91,10 @@ class DriveMonitor extends ChangeNotifier {
   /// 表示と通知だけに使い、危険度には影響しない。
   CautionPeriod? get caution => _caution.period;
 
+  /// テスト用：警戒時間帯を決めて表示させる。
+  @visibleForTesting
+  set debugCaution(CautionPeriod? period) => _caution.period = period;
+
   /// 現在地付近の気象（古すぎない分）。取れていなければ null (N5)。
   WeatherSnapshot? get weather {
     final w = _hereWeather;
