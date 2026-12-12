@@ -70,6 +70,8 @@ flutter:
   assets:
     - assets/data/zones.json
     - assets/fonts/OFL.txt
+    # ヘッダーのロゴ（しかどこの文字）
+    - assets/images/logo_text.png
     # 通知音（#42）。ここに置いた音声ファイルで通知を鳴らす（置き方は assets/notify_se/README.md）
     - assets/notify_se/
 

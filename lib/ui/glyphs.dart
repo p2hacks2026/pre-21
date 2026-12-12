@@ -100,20 +100,3 @@ class CloudArt extends StatelessWidget {
         height: 49,
       );
 }
-
-/// ヘッダーのロゴ（黄緑の角丸に鹿）。
-class BrandMark extends StatelessWidget {
-  const BrandMark({super.key});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 37,
-        height: 37,
-        decoration: BoxDecoration(
-          color: const Color(0xFFC4EF88),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        alignment: Alignment.center,
-        child: const Deer(size: 27, color: Color(0xFF1C301C)),
-      );
-}
