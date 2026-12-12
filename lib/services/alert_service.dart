@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'approach_alerter.dart';
+import 'caution_time.dart';
 import 'settings_store.dart' show formatKm;
 
 /// 通知音つきのローカル通知を出す (F1)。
@@ -100,6 +101,34 @@ class AlertService {
       channelDescription: '危険区間を抜けたときに音を鳴らさずにお知らせします',
       importance: Importance.low,
       priority: Priority.low,
+      playSound: false,
+      enableVibration: false,
+      category: AndroidNotificationCategory.navigation,
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBanner: true,
+      presentList: true,
+      presentSound: false,
+      interruptionLevel: InterruptionLevel.passive,
+    ),
+  );
+
+  /// 警戒時間（日の入り1時間前〜日の出）に入ったことを知らせる。区域の通知と区別するため音は鳴らさない。
+  Future<void> notifyCaution(CautionPeriod c) => _plugin.show(
+        id: 4,
+        title: 'シカが道路に出やすい時間帯です',
+        body: '日の入りは${formatClock(c.sunset)}。日の出（${formatClock(c.sunrise)}）まで、速度を控えめに走行してください。',
+        notificationDetails: _cautionDetails,
+      );
+
+  static const _cautionDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'deer_caution',
+      '薄暮・夜間の注意',
+      channelDescription: 'エゾシカが道路に出やすい日の入り前から日の出までの時間帯に入ったときに、音を鳴らさずにお知らせします',
+      importance: Importance.defaultImportance,
+      priority: Priority.defaultPriority,
       playSound: false,
       enableVibration: false,
       category: AndroidNotificationCategory.navigation,
