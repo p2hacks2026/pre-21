@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -10,6 +9,7 @@ import 'alert_service.dart';
 import 'approach_alerter.dart';
 import 'caution_time.dart';
 import 'heading_tracker.dart';
+import 'location_service.dart';
 import 'risk_engine.dart';
 import 'settings_store.dart';
 import 'weather_cache.dart';
@@ -22,15 +22,26 @@ class DriveMonitor extends ChangeNotifier {
     required this.data,
     required this.settings,
     required this.alerts,
+    LocationService? location,
     WeatherService? weather,
     WeatherCache? weatherCache,
   })  : engine = RiskEngine(data),
+        location = location ?? LocationService(),
+        _ownsLocation = location == null,
         _weather = weather ?? WeatherService(),
         _weatherCache = weatherCache ?? WeatherCache() {
     _lastDistanceKm = settings.notifyDistanceKm;
     settings.addListener(_onSettingsChanged);
     alerts.isSoundEnabled = () => settings.notifySound;
+    _positionSub = this.location.positions.listen(_onPosition);
+    _errorSub = this.location.errors.listen(_onLocationError);
   }
+
+  /// アプリ全体で共有する現在地。起動から終了まで測位し続ける（[LocationService]）。
+  final LocationService location;
+  final bool _ownsLocation;
+  late final StreamSubscription<Position> _positionSub;
+  late final StreamSubscription<Object> _errorSub;
 
   late double _lastDistanceKm;
 
@@ -58,11 +69,14 @@ class DriveMonitor extends ChangeNotifier {
   /// これより古い気象は判定に使わない（気象係数 1.0 扱い）。
   static const weatherMaxAge = Duration(minutes: 60);
 
-  StreamSubscription<Position>? _sub;
   Timer? _weatherTimer;
+  bool _running = false;
 
-  bool get running => _sub != null;
-  Position? position;
+  /// 走行モード中か。
+  bool get running => _running;
+
+  /// 最新の現在地（走行モードかどうかによらず、アプリ全体で共有）。まだ取れていなければ null。
+  Position? get position => location.position;
   List<ZoneApproach> approaches = const [];
 
   /// 「周囲の事故件数」を数える範囲（m）。ドライバーから「周りでどれくらい事故が
@@ -165,103 +179,71 @@ class DriveMonitor extends ChangeNotifier {
     if (running) return;
     error = null;
     notifyListeners();
-    try {
-      await _ensurePermissions();
-    } on _PermissionProblem catch (e) {
-      error = e.message;
+    // 測位はアプリの起動時から続いている。止まっていれば（権限がなかったなど）ここで改めて許可を求める
+    final problem = await location.start();
+    if (problem != null) {
+      error = problem.message;
       notifyListeners();
       return;
     }
+    try {
+      if (!await alerts.requestPermission()) {
+        error = '通知を許可してください。許可がないと通知音を鳴らせません';
+        notifyListeners();
+        return;
+      }
+    } catch (e) {
+      debugPrint('notification permission failed: $e');
+    }
+    if (running) return;
 
     _alerter.reset();
     _heading.reset();
     _caution.reset();
-    // 前回の位置を残すと、取得できていないのに判定済みに見えるので消しておく
-    position = null;
     approaches = const [];
     nearbyKills = null;
-    _sub = Geolocator.getPositionStream(locationSettings: _locationSettings()).listen(
-      _onPosition,
-      onError: _onLocationError,
-    );
-    _weatherTimer = Timer.periodic(weatherInterval, (_) => _refreshWeather());
+    _running = true;
+    // 画面を消しても測位を続ける設定に切り替える（Android はフォアグラウンドサービス）
+    await location.setDriveMode(true);
+    // すでに現在地があれば、測位を待たずにその場所で判定を始める
+    final p = position;
+    if (p != null) {
+      _heading.update(p.latitude, p.longitude, speedMps: p.speed);
+      unawaited(_refreshWeather());
+    }
+    _evaluate();
     notifyListeners();
   }
 
   Future<void> stop() async {
-    await _sub?.cancel();
-    _sub = null;
-    _weatherTimer?.cancel();
-    _weatherTimer = null;
+    if (!_running) return;
+    _running = false;
+    approaches = const [];
+    nearbyKills = null;
+    await location.setDriveMode(false);
     notifyListeners();
   }
 
-  Future<void> _ensurePermissions() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      throw const _PermissionProblem('端末の位置情報サービスをオンにしてください');
+  void _onPosition(Position p) {
+    if (_weatherTimer == null) {
+      // 最初の現在地が届いたら、走行モードでなくてもホームの天気のために気象を取りに行く
+      _weatherTimer = Timer.periodic(weatherInterval, (_) => _refreshWeather());
+      unawaited(_refreshWeather());
     }
-    var perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
+    if (_running) {
+      _heading.update(p.latitude, p.longitude, speedMps: p.speed);
+      error = null;
     }
-    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-      throw const _PermissionProblem('位置情報の利用を許可してください（設定アプリから変更できます）');
-    }
-    if (!await alerts.requestPermission()) {
-      throw const _PermissionProblem('通知を許可してください。許可がないと通知音を鳴らせません');
-    }
-  }
-
-  LocationSettings _locationSettings() {
-    const distanceFilter = 50; // m ごとに更新
-    if (Platform.isAndroid) {
-      // フォアグラウンドサービスで画面オフ中も位置を受け取る (N2)
-      return AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: distanceFilter,
-        // Google Play 開発者サービスの位置情報（Fused）ではなく GPS を直接使う。
-        // Fused は端末の「位置情報の精度」がオフだと位置情報が無効として失敗するため。
-        forceLocationManager: true,
-        intervalDuration: const Duration(seconds: 5),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'しかどこ 走行モード',
-          notificationText: 'エゾシカ危険区域への接近を見守っています',
-          notificationChannelName: '走行モード',
-          enableWakeLock: true,
-          setOngoing: true,
-        ),
-      );
-    }
-    if (Platform.isIOS) {
-      return AppleSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: distanceFilter,
-        activityType: ActivityType.automotiveNavigation,
-        pauseLocationUpdatesAutomatically: false,
-        allowBackgroundLocationUpdates: true,
-        showBackgroundLocationIndicator: true,
-      );
-    }
-    return const LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: distanceFilter,
-    );
-  }
-
-  Future<void> _onPosition(Position p) async {
-    final first = position == null;
-    position = p;
-    _heading.update(p.latitude, p.longitude, speedMps: p.speed);
-    error = null;
-    if (first) unawaited(_refreshWeather());
     _evaluate();
   }
 
   /// 位置が取れなくなったら走行モードを止める。動いているように見えて
   /// 通知が鳴らない状態を避けるため。画面が消えていても気づけるよう通知も出す。
   Future<void> _onLocationError(Object e) async {
-    if (!running) return;
-    debugPrint('position stream failed: $e');
+    if (!running) {
+      notifyListeners();
+      return;
+    }
     error = switch (e) {
       LocationServiceDisabledException() =>
         '端末の位置情報がオフになったため、走行モードを止めました。オンにしてから、もう一度「走行モードを開始」を押してください',
@@ -270,7 +252,7 @@ class DriveMonitor extends ChangeNotifier {
       _ => '位置情報を取得できなくなったため、走行モードを止めました。もう一度「走行モードを開始」を押してください',
     };
     await stop();
-    unawaited(alerts.notifyStopped());
+    unawaited(alerts.notifyStopped().catchError((Object e) => debugPrint('stop notification failed: $e')));
   }
 
   void _onSettingsChanged() {
@@ -288,6 +270,11 @@ class DriveMonitor extends ChangeNotifier {
     final now = DateTime.now();
     final zw = zoneWeather;
     if (zw != null) _hereWeather = zw.at(p.latitude, p.longitude);
+    if (!_running) {
+      // 走行モード外では現在地付近の気象だけを更新する（判定・通知はしない）
+      notifyListeners();
+      return;
+    }
     approaches = [
       for (final z in data.zones)
         _approach(p, z, engine.evaluate(z, now, zw?.forZone(z))),
@@ -393,13 +380,10 @@ class DriveMonitor extends ChangeNotifier {
     settings.removeListener(_onSettingsChanged);
     weatherPreview.dispose();
     cautionPreview.dispose();
-    _sub?.cancel();
+    _positionSub.cancel();
+    _errorSub.cancel();
     _weatherTimer?.cancel();
+    if (_ownsLocation) location.dispose();
     super.dispose();
   }
-}
-
-class _PermissionProblem implements Exception {
-  const _PermissionProblem(this.message);
-  final String message;
 }

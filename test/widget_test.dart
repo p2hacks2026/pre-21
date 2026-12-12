@@ -11,6 +11,7 @@ import 'package:shikadoko/screens/heatmap_layer.dart';
 import 'package:shikadoko/services/alert_service.dart';
 import 'package:shikadoko/services/approach_alerter.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
+import 'package:shikadoko/services/location_service.dart';
 import 'package:shikadoko/screens/settings_screen.dart';
 import 'package:shikadoko/ui/theme.dart';
 import 'package:flutter/material.dart' show InkWell, MaterialApp, Scaffold, Switch, TextField;
@@ -18,6 +19,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
 import 'package:shikadoko/services/weather_service.dart';
+
+import 'support/fake_location.dart';
 
 ZoneDataset _dataset({double? rateRatio = 4.0}) => ZoneDataset(
       isSample: true,
@@ -323,7 +326,7 @@ void main() {
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final settings = await SettingsStore.load();
-    final monitor = DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService());
+    final monitor = DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService(), location: LocationService(source: FakeLocationSource()));
     addTearDown(monitor.dispose);
     await tester.pumpWidget(MaterialApp(
       theme: buildTheme(Brightness.light),
@@ -367,7 +370,7 @@ void main() {
       addTearDown(tester.view.reset);
       SharedPreferences.setMockInitialValues({});
       final settings = await SettingsStore.load();
-      final monitor = DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService());
+      final monitor = DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService(), location: LocationService(source: FakeLocationSource()));
       addTearDown(monitor.dispose);
       await tester.pumpWidget(MaterialApp(
         theme: buildTheme(Brightness.light),

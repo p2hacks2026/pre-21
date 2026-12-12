@@ -16,11 +16,14 @@ import 'package:shikadoko/services/alert_service.dart';
 import 'package:shikadoko/services/approach_alerter.dart';
 import 'package:shikadoko/services/caution_time.dart';
 import 'package:shikadoko/services/drive_monitor.dart';
+import 'package:shikadoko/services/location_service.dart';
 import 'package:shikadoko/services/risk_engine.dart';
 import 'package:shikadoko/services/settings_store.dart';
 import 'package:shikadoko/services/weather_preview.dart';
 import 'package:shikadoko/ui/theme.dart';
 import 'package:shikadoko/ui/widgets.dart';
+
+import 'support/fake_location.dart';
 
 ZoneDataset _dataset() => ZoneDataset(
   isSample: true,
@@ -42,7 +45,7 @@ const _landscapeNavRight = (Size(915, 412), EdgeInsets.only(right: 48, top: 24))
 Future<DriveMonitor> _monitor() async {
   SharedPreferences.setMockInitialValues({});
   final settings = await SettingsStore.load();
-  return DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService());
+  return DriveMonitor(data: _dataset(), settings: settings, alerts: AlertService(), location: LocationService(source: FakeLocationSource()));
 }
 
 void _setView(WidgetTester tester, (Size, EdgeInsets) device) {
