@@ -38,7 +38,7 @@ class HelpScreen extends StatelessWidget {
           const Text('この倍率に、季節と天気による補正を掛けて区分を決めます。'),
           const SizedBox(height: 4),
           const Text('・季節：10〜11月は衝突が多く、冬は少なくなります（過去の月別件数から算出）\n'
-              '・天気：雨 1.2倍、雪 1.3倍、霧などで見通しが悪いとき 1.3倍'),
+              '・天気：雨 0.92倍、雪 0.76倍（過去の記録では雨や雪の日に衝突が少ないため）、霧などで見通しが悪いとき 1.3倍（仮の値）'),
           const SizedBox(height: 12),
           for (final (level, from) in [
             (RiskLevel.veryHigh, RiskEngine.veryHighAt),
