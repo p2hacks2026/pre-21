@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'models/zone_data.dart';
 import 'screens/drive_screen.dart';
@@ -13,6 +16,9 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(['Noto Sans JP'], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
   final alerts = AlertService();
   await alerts.init();
   final settings = await SettingsStore.load();
@@ -33,6 +39,10 @@ class ShikadokoApp extends StatelessWidget {
       builder: (context, _) => MaterialApp(
         title: 'しかどこ',
         debugShowCheckedModeBanner: false,
+        // 同梱フォントにない文字を端末のフォントで出すときも日本語の字形を選ばせる（#38）
+        locale: const Locale('ja', 'JP'),
+        supportedLocales: const [Locale('ja', 'JP')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: monitor.settings.darkTheme ? ThemeMode.dark : ThemeMode.light,

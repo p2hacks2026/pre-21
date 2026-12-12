@@ -136,6 +136,10 @@ extension ShikaColorsX on BuildContext {
   ShikaColors get shika => Theme.of(this).extension<ShikaColors>()!;
 }
 
+/// 同梱の日本語フォント（pubspec.yaml の fonts）。端末の既定フォントだと
+/// 「図」「突」などが中国語の字形になることがあるため、アプリ全体で使う（#38）。
+const appFontFamily = 'NotoSansJP';
+
 ThemeData buildTheme(Brightness brightness) {
   final c = brightness == Brightness.dark ? ShikaColors.dark : ShikaColors.light;
   final scheme = ColorScheme.fromSeed(
@@ -155,7 +159,7 @@ ThemeData buildTheme(Brightness brightness) {
     tertiaryContainer: c.alertBg,
     onTertiaryContainer: c.alertFg,
   );
-  final base = ThemeData(colorScheme: scheme, brightness: brightness);
+  final base = ThemeData(colorScheme: scheme, brightness: brightness, fontFamily: appFontFamily);
   return base.copyWith(
     scaffoldBackgroundColor: c.background,
     extensions: [c],

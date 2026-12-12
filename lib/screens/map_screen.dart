@@ -156,8 +156,8 @@ class _MapScreenState extends State<MapScreen> {
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
+                child: MapOverlayLayout(
+                  top: Column(mainAxisSize: MainAxisSize.min, children: [
                     if (monitor.data.isSample) ...[
                       const ClipRRect(
                         borderRadius: BorderRadius.all(Radius.circular(12)),
@@ -166,7 +166,8 @@ class _MapScreenState extends State<MapScreen> {
                       const SizedBox(height: 8),
                     ],
                     _header(context),
-                    const Spacer(),
+                  ]),
+                  bottom: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Align(alignment: Alignment.centerRight, child: OsmAttribution()),
                     const SizedBox(height: 6),
                     Row(
@@ -183,7 +184,7 @@ class _MapScreenState extends State<MapScreen> {
                         _LocateButton(onPressed: _locate),
                       ],
                     ),
-                  ],
+                  ]),
                 ),
               ),
             ),
@@ -318,7 +319,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             );
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,

@@ -25,66 +25,72 @@ class HomeScreen extends StatelessWidget {
           children: [
             if (m.data.isSample) const SampleDataBanner(),
             Expanded(
-              child: CustomScrollView(
-                slivers: [
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 23, 20, 17),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(children: [
-                                      Glyph(GlyphName.pin, size: 16, color: c.lime),
-                                      const SizedBox(width: 6),
-                                      Text(station == null ? '北海道' : '北海道・$station',
-                                          style: TextStyle(
-                                              fontSize: 14, fontWeight: FontWeight.w500, color: c.lime)),
-                                    ]),
-                                    const SizedBox(height: 4),
-                                    const PageTitle('走行前チェック'),
-                                  ],
+              // 縦向きでは「走行開始」を画面の下に置き、横向きなど高さが足りないときは
+              // 全体をスクロールさせる（#40）。SliverFillRemaining は子の固有の高さで
+              // 大きさを決めるが、注意度カードの高さを正しく測れずはみ出していた。
+              child: LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 23, 20, 17),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: (box.maxHeight - 23 - 17).clamp(0, double.infinity)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(children: [
+                                        Glyph(GlyphName.pin, size: 16, color: c.lime),
+                                        const SizedBox(width: 6),
+                                        Text(station == null ? '北海道' : '北海道・$station',
+                                            style: TextStyle(
+                                                fontSize: 14, fontWeight: FontWeight.w500, color: c.lime)),
+                                      ]),
+                                      const SizedBox(height: 4),
+                                      const PageTitle('走行前チェック'),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: Text(_date(DateTime.now()),
-                                    style: TextStyle(fontSize: 14, color: c.muted)),
-                              ),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: Text(_date(DateTime.now()),
+                                      style: TextStyle(fontSize: 14, color: c.muted)),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 18),
+                            _WeatherPanel(monitor: m),
+                            const SizedBox(height: 14),
+                            _RiskCard(monitor: m),
+                            const SizedBox(height: 19),
+                            _DistancePicker(settings: m.settings),
+                            if (m.error != null) ...[
+                              const SizedBox(height: 16),
+                              _ErrorNote(message: m.error!),
                             ],
-                          ),
-                          const SizedBox(height: 18),
-                          _WeatherPanel(monitor: m),
-                          const SizedBox(height: 14),
-                          _RiskCard(monitor: m),
-                          const SizedBox(height: 19),
-                          _DistancePicker(settings: m.settings),
-                          if (m.error != null) ...[
-                            const SizedBox(height: 16),
-                            _ErrorNote(message: m.error!),
+                            const SizedBox(height: 20),
                           ],
-                          const Spacer(),
-                          const SizedBox(height: 20),
-                          PillButton(
-                            label: '走行開始',
-                            glyph: GlyphName.arrow,
-                            primary: true,
-                            height: 60,
-                            fontSize: 20,
-                            onPressed: m.start,
-                          ),
-                        ],
-                      ),
+                        ),
+                        PillButton(
+                          label: '走行開始',
+                          glyph: GlyphName.arrow,
+                          primary: true,
+                          height: 60,
+                          fontSize: 20,
+                          onPressed: m.start,
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ],
