@@ -300,6 +300,14 @@ class _DistancePanel extends StatelessWidget {
           padding: const EdgeInsets.only(top: 4),
           child: Text(note, style: const TextStyle(fontSize: 15)),
         ),
+        if (monitor.nearbyKills != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              nearbyKillsText(monitor.nearbyKills!, monitor.data.period),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.muted),
+            ),
+          ),
         if (monitor.weatherError != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
@@ -498,4 +506,10 @@ class _StopButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 走行画面の「周囲の事故件数」の1行。例：「周囲10kmのシカの事故 128件（2019〜2024年）」。
+String nearbyKillsText(int kills, String period) {
+  final km = (DriveMonitor.nearbyRadiusM / 1000).round();
+  return '周囲${km}kmのシカの事故 $kills件（${period.replaceAll('-', '〜')}年）';
 }
