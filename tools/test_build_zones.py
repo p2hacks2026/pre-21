@@ -42,5 +42,16 @@ class MonthWeightsTest(unittest.TestCase):
         self.assertAlmostEqual(sum(weights[:6]) / 6, 1.0)
 
 
+class ZoneLengthTest(unittest.TestCase):
+    def test_default_is_one_km(self):
+        self.assertEqual(bz.zone_length({}, "64414277", 0.2), 1.0)
+
+    def test_uses_table_with_floor(self):
+        table = {"a": 0.45, "b": 0.05}
+        self.assertAlmostEqual(bz.zone_length(table, "a", 0.2), 0.45)
+        self.assertAlmostEqual(bz.zone_length(table, "b", 0.2), 0.2)
+        self.assertAlmostEqual(bz.zone_length(table, "missing", 0.2), 0.2)
+
+
 if __name__ == "__main__":
     unittest.main()

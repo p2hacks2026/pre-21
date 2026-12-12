@@ -19,7 +19,8 @@
 
 区域の単位
 - mesh：今のアプリと同じ約1kmのマス（JIS 3次メッシュ）。学習期間に記録があり、区間番号で
-  交通量が分かるマスだけが警告の対象になる。道路長は1kmとみなす
+  交通量が分かるマスだけが警告の対象になる。道路長は1kmとみなす（--road-length を渡すと、
+  実際の道路長を使う式も並べる。#12）
 - section：交通調査基本区間（#12 の比較用）。延長と交通量はセンサスの値をそのまま使う
 
 ロードキルの元データは再配布できないため、出力は集計値だけにしている。標準ライブラリだけで動く。
@@ -38,7 +39,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_zones import SECTION, VKM, load_census, mesh3, months_between  # noqa: E402
+from build_zones import SECTION, VKM, load_census, load_road_length, mesh3, months_between, zone_length  # noqa: E402
 from build_zones import month_weights as observed_month_weights  # noqa: E402
 
 DAYS = 365
@@ -86,6 +87,7 @@ class Config:
     unit: str = "mesh"  # mesh / section
     prior: float = 2.0  # 平均に寄せる強さ（件）
     month_fix: bool = True  # 1〜3月の欠損を補正する（#11）。False は今の build_zones.py と同じ
+    road_length: bool = False  # マスの道路延長に実際の長さ（--road-length）を使う（#12）
     seed: int = 0
 
 
@@ -129,14 +131,16 @@ def period_years(window: Window, fix: bool) -> float:
     return max(years) - min(years) + 1  # 今の build_zones.py と同じ数え方
 
 
-def fit(train: list[Record], window: Window, census: dict, cfg: Config) -> Model:
+def fit(train: list[Record], window: Window, census: dict, cfg: Config,
+        lengths: dict[str, float] | None = None, min_km: float = 0.2) -> Model:
     """学習期間の記録だけから式を作る。検証期間のデータはここには渡さない。"""
     n_years = period_years(window, cfg.month_fix)
     weights = month_weights(train, window, cfg.month_fix)
 
     if cfg.unit == "mesh":
         traffic = mesh_traffic(train, census)
-        vkm_year = {z: t * DAYS * 1.0 for z, t in traffic.items()}
+        table = lengths if cfg.road_length else {}
+        vkm_year = {z: t * DAYS * zone_length(table or {}, z, min_km) for z, t in traffic.items()}
     else:
         vkm_year = {sec: t * length * DAYS for sec, (t, length) in census.items()}
     kills = Counter(zone_of(r, cfg.unit) for r in train)
@@ -338,13 +342,18 @@ def bootstrap(evals: list[Evaluation], share: float, b: int, ref: int, seed: int
 
 
 def run_split(records: list[Record], census: dict, train_w: Window, test_w: Window,
-              configs: list[Config]) -> list[Evaluation]:
+              configs: list[Config], lengths: dict[str, float] | None = None,
+              min_km: float = 0.2) -> list[Evaluation]:
     train = in_window(records, train_w)
     test = in_window(records, test_w)
-    return [evaluate(fit(train, train_w, census, cfg), test, test_w, census) for cfg in configs]
+    return [evaluate(fit(train, train_w, census, cfg, lengths, min_km), test, test_w, census) for cfg in configs]
 
 
-def default_configs() -> list[Config]:
+def default_configs(with_length: bool = False) -> list[Config]:
+    extra = [
+        Config("実際の道路長（寄せ1件）", prior=1.0, road_length=True),
+        Config("実際の道路長（寄せ0.5件）", prior=0.5, road_length=True),
+    ] if with_length else []
     return [
         Config("今の式（寄せ2件・欠損補正なし）", prior=2.0, month_fix=False),
         Config("寄せ0.5件", prior=0.5),
@@ -352,6 +361,7 @@ def default_configs() -> list[Config]:
         Config("寄せ2件", prior=2.0),
         Config("寄せ4件", prior=4.0),
         Config("交通量なし（寄せ1件）", kind="count", prior=1.0),
+        *extra,
         Config("区間単位（寄せ1件）", unit="section", prior=1.0),
         Config("前の期間の件数そのまま", kind="count", prior=0.0),
         Config("でたらめ（区間単位）", kind="random", unit="section"),
@@ -432,19 +442,22 @@ def main() -> None:
     ap.add_argument("--road-type", default="一般国道")
     ap.add_argument("--bootstrap", type=int, default=300, help="ブートストラップの回数（0で省略）")
     ap.add_argument("--json", help="集計値を JSON でも書き出す")
+    ap.add_argument("--road-length", help="マスごとの国道の長さ（road_length.py の出力、#12）")
+    ap.add_argument("--min-length", type=float, default=0.2, help="道路延長の下限（km）")
     args = ap.parse_args()
+    lengths = load_road_length(args.road_length)
 
     census = load_census(args.census, args.encoding)
     records, skipped = load_records(args.csv, census, args.encoding, args.species, args.road_type)
     print(f"# バックテスト結果\n\nシカ・一般国道 {len(records)}件（読めなかった行 {skipped}件）、"
           f"センサス一般国道 {len(census)}区間")
 
-    configs = default_configs()
+    configs = default_configs(bool(lengths))
     ref = 0
     out_json: dict = {}
     roll: dict[str, list[Evaluation]] = {}
     for name, (train_w, test_w) in splits().items():
-        evals = run_split(records, census, train_w, test_w, configs)
+        evals = run_split(records, census, train_w, test_w, configs, lengths, args.min_length)
         if name.startswith("main"):
             boot = bootstrap(evals, 0.05, args.bootstrap, ref) if args.bootstrap else None
             print_main(name, evals, boot)
@@ -456,7 +469,7 @@ def main() -> None:
 
     kfold: dict[str, list[Evaluation]] = {}
     for name, (train_w, test_w) in kfold_splits().items():
-        kfold[name] = run_split(records, census, train_w, test_w, configs)
+        kfold[name] = run_split(records, census, train_w, test_w, configs, lengths, args.min_length)
         out_json[name] = {"summary": [summarize(ev) for ev in kfold[name]]}
     print_compact("補助：年ごとのk分割（1年をテスト、残り5年で作る）", kfold, configs)
 
