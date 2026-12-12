@@ -79,7 +79,7 @@ class _DriveScreenState extends State<DriveScreen> {
       listenable: Listenable.merge([m, m.weatherPreview]),
       builder: (context, _) {
         final p = m.position;
-        final dangers = m.currentRisks().where((r) => r.level >= RiskLevel.high).toList();
+        final dangers = m.currentRisks().where((r) => r.alert).toList();
         return Scaffold(
           body: Stack(
             children: [

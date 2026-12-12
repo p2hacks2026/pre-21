@@ -653,6 +653,7 @@ def print_compact(title: str, results: dict[str, list[Evaluation]], configs: lis
 
 
 def main() -> None:
+    global THRESHOLDS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("csv", help="ロードキルデータ")
     ap.add_argument("--census", required=True, help="センサス箇所別基本表（kasyo01.csv）")
@@ -664,7 +665,10 @@ def main() -> None:
     ap.add_argument("--road-length", help="マスごとの国道の長さ（road_length.py の出力、#12）")
     ap.add_argument("--min-length", type=float, default=0.2, help="道路延長の下限（km）")
     ap.add_argument("--max-length", type=float, default=1.5, help="道路延長の上限（km）")
+    ap.add_argument("--thresholds", type=float, nargs="+", default=list(THRESHOLDS),
+                    help="しきい値ごとの表に並べる θ（#8 の通知しきい値の検討用）")
     args = ap.parse_args()
+    THRESHOLDS = tuple(args.thresholds)
     lengths = load_road_length(args.road_length)
 
     census = load_census(args.census, args.encoding)

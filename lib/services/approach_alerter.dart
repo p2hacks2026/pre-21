@@ -101,7 +101,6 @@ class DangerStretch {
 ///   間隔をあけている間に近づいた区間は、間隔が過ぎた時点でまだ通知距離内なら通知する。
 class ApproachAlerter {
   ApproachAlerter({
-    this.minLevel = RiskLevel.high,
     this.linkDistanceM = defaultLinkDistanceM,
     this.levelUpBypassesInterval = true,
     this.waitForHeading = false,
@@ -111,9 +110,6 @@ class ApproachAlerter {
   /// 走行モードを道の途中で始めたとき、後ろの区域で鳴らないようにする (#22)。
   /// 区間の表示は、方向がわからない間も全方向で続ける。
   final bool waitForHeading;
-
-  /// この危険度以上の区域だけ通知する。
-  final RiskLevel minLevel;
 
   /// 区域の中心どうしがこの距離以内なら同じ区間にまとめる（m）。
   /// 約1kmメッシュで、斜め隣（約1.3km）と、1区域分の切れ目（約1.9km）までをつなぐ。
@@ -196,7 +192,7 @@ class ApproachAlerter {
 
     stretches = groupStretches([
       for (final a in approaches)
-        if (a.risk.level >= minLevel && a.isAhead(heading)) a,
+        if (a.risk.alert && a.isAhead(heading)) a,
     ], linkDistanceM);
 
     _trackInside(distance);
@@ -248,7 +244,7 @@ class ApproachAlerter {
   }
 
   /// 走行画面に「次の危険区域」として示す区間。周囲 [nextRangeM] 以内に
-  /// 通知対象（[minLevel] 以上）の区間がなければ null。
+  /// 通知対象（[ZoneRisk.alert]）の区間がなければ null。
   DangerStretch? get nextStretch =>
       stretches.where((s) => s.distanceToEdgeM <= nextRangeM).firstOrNull;
 

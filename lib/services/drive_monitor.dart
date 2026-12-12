@@ -110,11 +110,11 @@ class DriveMonitor extends ChangeNotifier {
   /// 現在時刻での全区域の危険度（地図表示用）。気象は区域ごとの最寄りのアメダス。
   List<ZoneRisk> currentRisks() => engine.evaluateAll(DateTime.now(), zoneWeather?.forZone);
 
-  /// 通知距離内にある危険度「高」以上の区域のうち、前方で最も近いもの。
+  /// 通知距離内にある通知対象の区域のうち、前方で最も近いもの。
   ZoneApproach? get nearestDanger {
     final near = approaches
         .where((a) =>
-            a.risk.level >= _alerter.minLevel &&
+            a.risk.alert &&
             a.isAhead(heading) &&
             a.distanceToEdgeM <= settings.notifyDistanceM)
         .toList()
@@ -126,11 +126,11 @@ class DriveMonitor extends ChangeNotifier {
   /// 10km以内になければ null（「近くに危険区域はありません」）。
   DangerStretch? get nextStretch => _alerter.nextStretch;
 
-  /// 周囲10km以内で、前方でいちばん近い危険度「高」以上の区域。
+  /// 周囲10km以内で、前方でいちばん近い通知対象の区域。
   ZoneApproach? get nextDanger {
     ZoneApproach? best;
     for (final a in approaches) {
-      if (a.risk.level >= _alerter.minLevel &&
+      if (a.risk.alert &&
           a.isAhead(heading) &&
           a.distanceToEdgeM <= ApproachAlerter.nextRangeM &&
           (best == null || a.distanceToEdgeM < best.distanceToEdgeM)) {
