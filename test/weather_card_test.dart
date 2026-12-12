@@ -62,16 +62,15 @@ void main() {
         'a': {'kjName': 'A', 'lat': [43, 0.0], 'lon': [144, 0.0]},
         'b': {'kjName': 'B', 'lat': [43, 3.0], 'lon': [144, 0.0]},
       });
-      final w = WeatherService.pickNearest(
+      final obs = AmedasObservations.fromMap(
         stations,
         {
           'a': {'temp': [5.0, 0], 'precipitation1h': [0.0, 0]},
           'b': {'sun1h': [0.0, 0]},
         },
-        43.0,
-        144.0,
         DateTime(2026, 12, 12, 12),
       );
+      final w = ZoneWeather(obs, StationIndex(stations)).at(43.0, 144.0)!;
       expect(w.sunshine1hH, 0.0);
       expect(w.condition, WeatherCondition.cloudy);
     });

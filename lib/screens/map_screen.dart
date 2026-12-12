@@ -265,7 +265,7 @@ class _MapScreenState extends State<MapScreen> {
     final c = context.shika;
     final now = DateTime.now();
     final subtitle = switch (_view) {
-      _MapView.risk => '${now.month}/${now.day}の危険度（気象：${monitor.weather?.conditionLabel ?? '未取得'}）',
+      _MapView.risk => '${now.month}/${now.day}の危険度（気象：${monitor.zoneWeather != null ? '区域ごとの最寄りのアメダス' : '未取得'}）',
       _MapView.kills => 'シカの事故件数（${_detail ? '約1km四方、' : ''}${monitor.data.period.replaceAll('-', '〜')}年）',
       _MapView.camera => 'カメラで見つけたシカ（直近$_sightingDays日、約1km四方ごと）',
     };
@@ -489,7 +489,12 @@ class _MapScreenState extends State<MapScreen> {
   void _showZone(BuildContext context, ZoneRisk r) {
     final words = ZoneWording(monitor.data);
     final traffic = r.zone.traffic;
-    final weatherText = words.weather(r, conditionLabel: monitor.weather?.condition.label);
+    // 天気は区域ごとに、その区域の最寄りのアメダスの値で判定している (#14)
+    final weatherText = words.weather(r, conditionLabel: r.weather?.condition.label);
+    final w = r.weather;
+    final stationText = w == null
+        ? 'まだ天気を取得できていないため、天気は考えずに判定しています'
+        : '天気は、この区域からいちばん近いアメダス（${w.stationName}、約${w.stationDistanceKm.round()}km）の観測です';
     showModalBottomSheet<void>(
       context: context,
       builder: (context) {
@@ -544,6 +549,7 @@ class _MapScreenState extends State<MapScreen> {
                 const SizedBox(height: 8),
                 Text(words.season(r), style: const TextStyle(fontSize: 14)),
                 if (weatherText != null) Text(weatherText, style: const TextStyle(fontSize: 14)),
+                Text(stationText, style: TextStyle(fontSize: 14, color: c.muted)),
                 const SizedBox(height: 8),
                 Text(
                   '${words.rankNote(r.zone)}。事故は${words.periodNote}、交通量は令和3年度',

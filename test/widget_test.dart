@@ -256,7 +256,8 @@ void main() {
       'vis': {'visibility': [800.0, 0], 'precipitation1h': [0.0, 0]},
       'far': {'visibility': [20000.0, 0]},
     };
-    final w = WeatherService.pickNearest(stations, map, 43.0, 144.0, DateTime(2026));
+    final obs = AmedasObservations.fromMap(stations, map, DateTime(2026));
+    final w = ZoneWeather(obs, StationIndex(stations)).at(43.0, 144.0)!;
     expect(w.stationName, '近い');
     expect(w.tempC, -1.0);
     expect(w.precip1hMm, 0.5);
