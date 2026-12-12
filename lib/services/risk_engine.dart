@@ -58,15 +58,26 @@ class RiskEngine {
     return RiskLevel.low;
   }
 
+  /// 雨の気象係数。ロードキル記録（シカ、2019〜2024年）とアメダス日別値の
+  /// ケースクロスオーバー分析で、雨の日の記録は 0.92 倍（95%信頼区間 0.89〜0.96）。
+  /// 詳細は docs/data_notes/weather_coefficients.md (#13)。
+  static const rainFactor = 0.92;
+
+  /// 雪の気象係数。同じ分析で 0.76 倍（95%信頼区間 0.71〜0.82）。
+  static const snowFactor = 0.76;
+
+  /// 視界不良（視程1km未満）の気象係数。データで確かめられていない仮の値 (#13)。
+  static const fogFactor = 1.3;
+
   /// 気象係数。気象が取れないとき（null / unknown）は 1.0 で判定を続ける (N5)。
   static double weatherFactor(WeatherSnapshot? w) {
     switch (w?.condition) {
       case WeatherCondition.fog:
-        return 1.3;
+        return fogFactor;
       case WeatherCondition.snow:
-        return 1.3;
+        return snowFactor;
       case WeatherCondition.rain:
-        return 1.2;
+        return rainFactor;
       case WeatherCondition.clear:
       case WeatherCondition.cloudy:
       case WeatherCondition.unknown:

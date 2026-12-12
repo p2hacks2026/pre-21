@@ -16,11 +16,12 @@
 - traffic: 区域内で件数の最も多い交通調査基本区間の24時間交通量（台/日）
 - rateRatio: 1台あたりの衝突しやすさの、道内国道平均に対する倍率（通知用）
 
-1台あたりの衝突しやすさ = 件数 ÷ 台キロ（交通量 × 365日 × 年数 × 1km）。
+1台あたりの衝突しやすさ = 件数 ÷ 台キロ（交通量 × 365日 × 年数 × 区域内の道路延長）。
 年数はデータのある最初の月から最後の月までの月数 ÷ 12（2019年4月〜2024年12月なら 5.75年）。
 月係数は月ごとに、その月が期間内に何回あるかで割ってから平均1にそろえる
 （2019年1〜3月は記録がないので、1〜3月は5年分で平均する。#11）。
-区域内の道路延長は 1km とみなす。件数の少ない区域は値が大きくぶれるため、
+区域内の道路延長は --road-length（国土数値情報の道路中心線から road_length.py で測った値）を使う。
+省略時は 1km とみなす。件数の少ない区域は値が大きくぶれるため、
 ガンマ・ポアソンの経験ベイズで道内平均に寄せる（prior 件分の平均値を足す）。
 
 標準ライブラリだけで動く。
@@ -96,6 +97,28 @@ def load_census(path: str, encoding: str) -> dict[str, tuple[float, float]]:
     return out
 
 
+def load_road_length(path: str | None) -> dict[str, float]:
+    """road_length.py の出力（マス → 国道の長さkm）。path が None なら空。"""
+    if not path:
+        return {}
+    with open(path, encoding="utf-8") as fp:
+        return json.load(fp)["meshKm"]
+
+
+def zone_length(lengths: dict[str, float], code: str, min_km: float, max_km: float = 1.5) -> float:
+    """マスの中の道路延長（km）。長さの表がないときは 1km とみなす。
+
+    - 下限 min_km：記録の位置はキロポストから出しているため、線から少しずれて隣のマスに
+      入ることがある。長さが極端に短いと率が跳ねるので下限を置く（表にないマスも下限の値）
+    - 上限 max_km：1本の道がマスを横切る長さは多くても1.5km程度。それより長いマスは
+      別の国道の並走・上下線が別の線・ランプなどを足し込んでいて、交通量は1区間分しか
+      掛けないため台キロが大きくなりすぎる（バックテストで上限1.5kmが最もよかった。#12）
+    """
+    if not lengths:
+        return 1.0
+    return min(max(lengths.get(code, 0.0), min_km), max_km)
+
+
 def route_name(number: str) -> str:
     return f"国道{int(number)}号" if number.isdigit() else "国道"
 
@@ -114,9 +137,13 @@ def main() -> None:
     ap.add_argument("--species", default="シカ", help="動物種にこの文字を含む行だけ使う")
     ap.add_argument("--road-type", default="一般国道", help="この道路種別の行だけ使う")
     ap.add_argument("--prior", type=float, default=2.0, help="平均に寄せる強さ（件）")
+    ap.add_argument("--road-length", help="マスごとの国道の長さ（road_length.py の出力）。省略時は1km")
+    ap.add_argument("--min-length", type=float, default=0.2, help="道路延長の下限（km）")
+    ap.add_argument("--max-length", type=float, default=1.5, help="道路延長の上限（km）")
     args = ap.parse_args()
 
     census = load_census(args.census, args.encoding)
+    lengths = load_road_length(args.road_length)
 
     points: dict[str, list[tuple[float, float]]] = defaultdict(list)
     sections: dict[str, Counter] = defaultdict(Counter)
@@ -163,7 +190,7 @@ def main() -> None:
         traffic = ratio = None
         if sections[code]:
             traffic = census[sections[code].most_common(1)[0][0]][0]
-            e = traffic * 365 * n_years * 1.0 / VKM
+            e = traffic * 365 * n_years * zone_length(lengths, code, args.min_length, args.max_length) / VKM
             rate = (kills + args.prior) / (e + args.prior / baseline)
             ratio = round(rate / baseline, 3)
         zones.append({
