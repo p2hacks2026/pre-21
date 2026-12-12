@@ -8,6 +8,7 @@ import '../models/weather.dart';
 import '../models/zone_data.dart';
 import 'alert_service.dart';
 import 'approach_alerter.dart';
+import 'caution_time.dart';
 import 'heading_tracker.dart';
 import 'risk_engine.dart';
 import 'settings_store.dart';
@@ -37,6 +38,7 @@ class DriveMonitor extends ChangeNotifier {
   final WeatherService _weather;
   final _alerter = ApproachAlerter(waitForHeading: true);
   final _heading = HeadingTracker();
+  final _caution = CautionWatcher();
 
   /// 進行方向（度、北が 0）。止まったまま走り出していないなどでわからなければ null。
   double? get heading => _heading.heading;
@@ -66,6 +68,10 @@ class DriveMonitor extends ChangeNotifier {
   String? error;
   DateTime? lastAlertAt;
   String? lastAlertText;
+
+  /// 警戒時間（日の入り1時間前〜日の出）なら、その時間帯。違えば null。
+  /// 表示と通知だけに使い、危険度には影響しない。
+  CautionPeriod? get caution => _caution.period;
 
   /// 判定に使える（古すぎない）気象。取れていなければ null (N5)。
   WeatherSnapshot? get weather {
@@ -120,6 +126,7 @@ class DriveMonitor extends ChangeNotifier {
 
     _alerter.reset();
     _heading.reset();
+    _caution.reset();
     // 前回の位置を残すと、取得できていないのに判定済みに見えるので消しておく
     position = null;
     approaches = const [];
@@ -247,6 +254,10 @@ class DriveMonitor extends ChangeNotifier {
       lastAlertAt = now;
       lastAlertText = '${AlertService.approachText(fresh.first)}（危険度 ${fresh.first.level.label}）';
       unawaited(alerts.notifyApproach(fresh));
+    }
+    if (_caution.update(now, p.latitude, p.longitude)) {
+      debugPrint('shikadoko caution: until ${formatClock(_caution.period!.sunrise)}');
+      unawaited(alerts.notifyCaution(_caution.period!));
     }
     if (_alerter.justExited) debugPrint('shikadoko exit');
     if (_alerter.justExited && settings.notifyOnExit) {

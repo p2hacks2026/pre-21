@@ -36,6 +36,12 @@ class SourcesScreen extends StatelessWidget {
                 '24時間交通量を、1台あたりの衝突しやすさの計算に使うため加工しています',
           ),
           const _Source(
+            title: '道路の長さ',
+            body: '「国土数値情報（道路中心線データ）」（国土交通省）を加工して作成'
+                '（https://nlftp.mlit.go.jp/ksj/、CC BY 4.0）\n'
+                '区域ごとの国道の長さを、1台あたりの衝突しやすさの計算に使っています',
+          ),
+          const _Source(
             title: '気象データ',
             body: '出典：気象庁ホームページ（https://www.jma.go.jp/）\n'
                 'アメダスの最新観測値を取得し、危険度の判定に使うため加工しています',

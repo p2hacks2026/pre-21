@@ -81,12 +81,14 @@ void main() {
       expect(RiskEngine.weatherFactor(_weather()), 1.0);
     });
 
-    test('雪・雨・視界不良で危険度が上がる', () {
+    test('雪・雨で危険度が下がり、視界不良で上がる', () {
       expect(_weather(temp: -2, precip: 1).condition, WeatherCondition.snow);
       expect(_weather(temp: 10, precip: 1).condition, WeatherCondition.rain);
       expect(_weather(precip: 0, vis: 500).condition, WeatherCondition.fog);
       expect(_weather(temp: 5, precip: 0).condition, WeatherCondition.clear);
-      expect(RiskEngine.weatherFactor(_weather(temp: -2, precip: 1)), greaterThan(1));
+      expect(RiskEngine.weatherFactor(_weather(temp: -2, precip: 1)), lessThan(1));
+      expect(RiskEngine.weatherFactor(_weather(temp: 10, precip: 1)), lessThan(1));
+      expect(RiskEngine.weatherFactor(_weather(precip: 0, vis: 500)), greaterThan(1));
     });
   });
 

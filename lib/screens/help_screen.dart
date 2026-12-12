@@ -38,7 +38,7 @@ class HelpScreen extends StatelessWidget {
           const Text('この倍率に、季節と天気による補正を掛けて区分を決めます。'),
           const SizedBox(height: 4),
           const Text('・季節：10〜11月は衝突が多く、冬は少なくなります（過去の月別件数から算出）\n'
-              '・天気：雨 1.2倍、雪 1.3倍、霧などで見通しが悪いとき 1.3倍'),
+              '・天気：雨 0.92倍、雪 0.76倍（過去の記録では雨や雪の日に衝突が少ないため）、霧などで見通しが悪いとき 1.3倍（仮の値）'),
           const SizedBox(height: 12),
           for (final (level, from) in [
             (RiskLevel.veryHigh, RiskEngine.veryHighAt),
@@ -56,6 +56,27 @@ class HelpScreen extends StatelessWidget {
           const SizedBox(height: 4),
           Text('「${RiskLevel.high.label}」以上の区域に近づくと通知します。', style: t.bodyMedium),
           const SizedBox(height: 24),
+          Text('夕方から夜の「シカが出やすい時間帯」', style: t.titleMedium),
+          const SizedBox(height: 8),
+          const Text(
+            '走行モードでは、日の入りの1時間前から翌朝の日の出までを「シカが出やすい時間帯」として画面に表示します。'
+            '走行中にこの時間帯に入ったときは、音を鳴らさずに1回だけ通知します。'
+            'この時間帯でも、危険度の区分や、区域に近づいたときの通知の条件は変わりません。',
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            '北海道警察の集計（令和7年）では、エゾシカが関係する事故の約半分が16〜20時に起きています。'
+            'ただし、時刻ごとに危険度を何倍にすればよいかを決める根拠はまだないため、表示だけにしています。',
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '日の出・日の入りの時刻は、通信を使わずに端末の中で、現在地と日付から太陽の位置を計算して求めています'
+            '（アメリカ海洋大気庁 NOAA の計算式）。'
+            '太陽の上端が地平線に接する時刻で、国立天文台の暦と同じ決め方です。'
+            '山の陰や標高は考えていないため、実際の明るさとは数分ずれることがあります。',
+            style: t.bodySmall,
+          ),
+          const SizedBox(height: 24),
           Text('「事故件数」の地図と違う理由', style: t.titleMedium),
           const SizedBox(height: 8),
           const Text(
@@ -72,8 +93,7 @@ class HelpScreen extends StatelessWidget {
             '・対象は国道だけです。道道や市町村道は記録がないため、表示や通知がなくても安全とは限りません。\n'
             '・元データは道路管理者が回収したシカの記録です。ぶつかった後に走り去ったシカは含まれません。\n'
             '・件数の少ない区域は値がぶれやすいため、平均に近づける補正をしています。\n'
-            '・衝突した時刻はほとんど記録されていないため、時間帯は危険度に含めていません。'
-            '一般に、エゾシカは夕方から夜明けにかけて道路に出やすいとされています。\n'
+            '・衝突した時刻はほとんど記録されていないため、時間帯は危険度に含めていません（上の「シカが出やすい時間帯」の表示だけです）。\n'
             '・交通量は令和3年度（2021年）の調査値です。',
           ),
         ],
