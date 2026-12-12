@@ -7,6 +7,7 @@ import '../models/zone_data.dart';
 import '../services/drive_monitor.dart';
 import '../services/risk_engine.dart';
 import '../services/sightings_service.dart';
+import '../services/zone_wording.dart';
 import '../ui/glyphs.dart';
 import '../ui/map_parts.dart';
 import '../ui/theme.dart';
@@ -486,8 +487,14 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _showZone(BuildContext context, ZoneRisk r) {
-    String f(double v) => '×${v.toStringAsFixed(2)}';
+    final words = ZoneWording(monitor.data);
     final traffic = r.zone.traffic;
+    // 天気は区域ごとに、その区域の最寄りのアメダスの値で判定している (#14)
+    final weatherText = words.weather(r, conditionLabel: r.weather?.condition.label);
+    final w = r.weather;
+    final stationText = w == null
+        ? 'まだ天気を取得できていないため、天気は考えずに判定しています'
+        : '天気は、この区域からいちばん近いアメダス（${w.stationName}、約${w.stationDistanceKm.round()}km）の観測です';
     showModalBottomSheet<void>(
       context: context,
       builder: (context) {
@@ -531,26 +538,21 @@ class _MapScreenState extends State<MapScreen> {
                   padding: const EdgeInsets.only(top: 16),
                   decoration: BoxDecoration(border: Border(top: BorderSide(color: c.edge))),
                   child: Row(children: [
-                    fact('衝突件数', '${r.zone.kills}件'),
-                    fact('平均との比', '${r.score.toStringAsFixed(1)}倍'),
+                    fact('シカとの事故', words.yearlyCount(r.zone)),
+                    fact('道内での順位', words.rankLabel(r.zone)),
                     fact('交通量', traffic == null ? '−' : '約${traffic.round()}台/日'),
                   ]),
                 ),
                 const SizedBox(height: 16),
+                Text(ZoneWording.action(r.level),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.amber)),
+                const SizedBox(height: 8),
+                Text(words.season(r), style: const TextStyle(fontSize: 14)),
+                if (weatherText != null) Text(weatherText, style: const TextStyle(fontSize: 14)),
+                Text(stationText, style: TextStyle(fontSize: 14, color: c.muted)),
+                const SizedBox(height: 8),
                 Text(
-                  '1台あたりの衝突しやすさ：平均の ${r.zone.rateRatio?.toStringAsFixed(1) ?? '−'}倍'
-                  '（季節 ${f(r.monthFactor)} ／ 気象 ${f(r.weatherFactor)}）',
-                  style: TextStyle(fontSize: 14, color: c.muted),
-                ),
-                Text(
-                  r.weather == null
-                      ? '気象：未取得（気象なしで判定）'
-                      : '気象：${r.weather!.conditionLabel}'
-                          '（アメダス ${r.weather!.stationName}、約${r.weather!.stationDistanceKm.round()}km）',
-                  style: TextStyle(fontSize: 14, color: c.muted),
-                ),
-                Text(
-                  '衝突件数は${monitor.data.period.replaceAll('-', '〜')}年、交通量は令和3年度',
+                  '${words.rankNote(r.zone)}。事故は${words.periodNote}、交通量は令和3年度',
                   style: TextStyle(fontSize: 14, color: c.muted),
                 ),
                 Align(
