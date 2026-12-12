@@ -198,7 +198,7 @@ class _MapScreenState extends State<MapScreen> {
     final c = context.shika;
     final now = DateTime.now();
     final subtitle = _view == _MapView.risk
-        ? '${now.month}/${now.day}の危険度（気象：${monitor.weather?.condition.label ?? '未取得'}）'
+        ? '${now.month}/${now.day}の危険度（気象：${monitor.weather?.conditionLabel ?? '未取得'}）'
         : 'シカの事故件数（${_detail ? '約1km四方、' : ''}${monitor.data.period.replaceAll('-', '〜')}年）';
     return MapPanel(
       padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),

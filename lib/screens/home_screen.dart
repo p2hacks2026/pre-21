@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../services/drive_monitor.dart';
 import '../services/settings_store.dart';
+import '../services/weather_preview.dart';
 import '../ui/glyphs.dart';
 import '../ui/theme.dart';
+import '../ui/weather_art.dart';
 import '../ui/widgets.dart';
 import 'risk_style.dart';
 
@@ -16,7 +18,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([monitor, monitor.settings]),
+      listenable: Listenable.merge([monitor, monitor.settings, monitor.weatherPreview, monitor.cautionPreview]),
       builder: (context, _) {
         final m = monitor;
         final c = context.shika;
@@ -108,85 +110,160 @@ class _WeatherPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.shika;
-    final w = monitor.weather;
+    final now = DateTime.now();
+    final preset = weatherPreviewEnabled ? monitor.weatherPreview.value : null;
+    final w = preset != null ? preset.snapshot(now) : monitor.weather;
+    final scene = WeatherScene.of(w, night: preset?.night ?? isNightAt(now));
+    final palette = WeatherPalette.of(scene, c);
     final temp = w?.tempC;
     final vis = w?.visibilityM;
     final precip = w?.precip1hMm;
-    return Container(
+    final waitingText = preset == WeatherPreset.waiting
+        ? '走行を始めると、近くのアメダスから取得します'
+        : monitor.weatherError ?? '走行を始めると、近くのアメダスから取得します';
+
+    final card = AnimatedContainer(
+      duration: const Duration(milliseconds: 500),
+      curve: Curves.easeOut,
       constraints: const BoxConstraints(minHeight: 142),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: c.edge),
+        border: Border.all(color: palette.border),
         gradient: LinearGradient(
           begin: const Alignment(-1, -0.6),
           end: const Alignment(1, 0.6),
-          colors: c.weatherGradient,
+          colors: palette.gradient,
         ),
       ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('現在地の天気', style: TextStyle(fontSize: 14, color: c.muted)),
-                    if (w == null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          monitor.weatherError ?? '走行を始めると、近くのアメダスから取得します',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+      child: WeatherAnimation(
+        scene: scene,
+        builder: (context, t) => Stack(
+          children: [
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: WeatherBackdropPainter(scene: scene, t: t, color: palette.accent),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              Text('現在地の天気', style: TextStyle(fontSize: 14, color: c.muted)),
+                              if (preset != null) ...[
+                                const SizedBox(width: 8),
+                                _PreviewBadge(color: palette.accent),
+                              ],
+                            ]),
+                            if (w == null)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                child: Text(
+                                  waitingText,
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                                ),
+                              )
+                            else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text(temp == null ? '−' : '${temp.round()}°',
+                                      style: const TextStyle(
+                                          fontSize: 36, fontWeight: FontWeight.w700, height: 1.2, letterSpacing: -2)),
+                                  const SizedBox(width: 10),
+                                  Text(w.conditionLabel,
+                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                                ],
+                              ),
+                          ],
                         ),
-                      )
-                    else
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(temp == null ? '−' : '${temp.round()}°',
-                              style: const TextStyle(
-                                  fontSize: 36, fontWeight: FontWeight.w700, height: 1.2, letterSpacing: -2)),
-                          const SizedBox(width: 10),
-                          Text(w.condition.label,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                        ],
                       ),
-                  ],
-                ),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 350),
+                        child: scene == WeatherScene.waiting
+                            ? CloudArt(key: const ValueKey('waiting'), fill: c.cloudFill, stroke: c.cloudStroke)
+                            : CustomPaint(
+                                key: ValueKey(scene),
+                                size: WeatherIconPainter.size,
+                                painter: WeatherIconPainter(
+                                  scene: scene,
+                                  t: t,
+                                  accent: palette.accent,
+                                  cloudFill: c.cloudFill,
+                                  cloudStroke: c.cloudStroke,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.only(top: 10),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: c.edge))),
+                    child: Row(children: [
+                      Expanded(
+                        child: _WeatherFact(
+                          glyph: GlyphName.eye,
+                          label: '視程',
+                          value: vis == null ? '−' : '${(vis / 1000).toStringAsFixed(vis < 10000 ? 1 : 0)} km',
+                        ),
+                      ),
+                      Container(width: 1, height: 22, color: c.edge),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _WeatherFact(
+                          glyph: GlyphName.drop,
+                          label: '降水',
+                          value: precip == null ? '−' : '${precip.toStringAsFixed(1)} mm',
+                        ),
+                      ),
+                    ]),
+                  ),
+                ],
               ),
-              CloudArt(fill: c.cloudFill, stroke: c.cloudStroke),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.only(top: 10),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: c.edge))),
-            child: Row(children: [
-              Expanded(
-                child: _WeatherFact(
-                  glyph: GlyphName.eye,
-                  label: '視程',
-                  value: vis == null ? '−' : '${(vis / 1000).toStringAsFixed(vis < 10000 ? 1 : 0)} km',
-                ),
-              ),
-              Container(width: 1, height: 22, color: c.edge),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _WeatherFact(
-                  glyph: GlyphName.drop,
-                  label: '降水',
-                  value: precip == null ? '−' : '${precip.toStringAsFixed(1)} mm',
-                ),
-              ),
-            ]),
-          ),
-        ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final label = w == null ? '現在地の天気：未取得' : '現在地の天気：${w.conditionLabel}';
+    if (!weatherPreviewEnabled) return Semantics(label: label, child: card);
+    // 開発用：長押しで天気のプレビューを順に切り替える（晴れ → … → 未取得 → 実際の天気）
+    return Semantics(
+      label: label,
+      child: GestureDetector(
+        onLongPress: () => monitor.weatherPreview.value = WeatherPreset.next(monitor.weatherPreview.value),
+        child: card,
       ),
     );
   }
+}
+
+class _PreviewBadge extends StatelessWidget {
+  const _PreviewBadge({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: color),
+        ),
+        child: Text('プレビュー', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.shika.ink)),
+      );
 }
 
 class _WeatherFact extends StatelessWidget {
@@ -219,24 +296,38 @@ class _RiskCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.shika;
     final now = DateTime.now();
-    final weight = monitor.data.monthWeights[now.month - 1];
-    final (level, label) = switch (weight) {
-      >= 1.5 => (3, '高'),
-      >= 1.0 => (2, '中'),
-      _ => (1, '低'),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final preset = weatherPreviewEnabled ? monitor.cautionPreview.value : null;
+    final actualWeight = monitor.data.monthWeights[now.month - 1];
+    // プレビュー中は見本の係数で表示だけを切り替える（判定そのものには触れない）
+    final weight = preset?.sampleWeight ?? actualWeight;
+    final level = preset ?? CautionLevel.of(actualWeight);
+    final p = _CautionPalette.of(level, c, dark: dark);
+    final accent = p.accent;
+    final glyph = switch (level) {
+      CautionLevel.low => GlyphName.check,
+      CautionLevel.medium => GlyphName.info,
+      CautionLevel.high => GlyphName.warning,
     };
-    const bars = [Color(0xFF76542F), Color(0xFFAB7942)];
-    return Container(
+    String advice(CautionLevel l) => switch (l) {
+          CautionLevel.low => '鹿は比較的少ない時期ですが、日没前後は油断せずに走りましょう',
+          CautionLevel.medium => '日没前後は鹿が道路に出やすくなります',
+          CautionLevel.high => '鹿が特に多い時期です。日没前後は速度を落として走りましょう',
+        };
+    final card = AnimatedContainer(
+      key: const ValueKey('caution-card'),
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOut,
       constraints: const BoxConstraints(minHeight: 147),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: c.riskBorder),
+        border: Border.all(color: p.border),
         gradient: LinearGradient(
           begin: const Alignment(-1, -0.4),
           end: const Alignment(1, 0.4),
           stops: const [0, 0.63, 1],
-          colors: c.riskGradient,
+          colors: p.gradient,
         ),
       ),
       child: Stack(
@@ -249,12 +340,13 @@ class _RiskCard extends StatelessWidget {
                 Widget ring(double size, double right) => Positioned(
                       right: right,
                       top: cy - size / 2,
-                      child: Container(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 400),
                         width: size,
                         height: size,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(color: c.riskRing),
+                          border: Border.all(color: p.ring),
                         ),
                       ),
                     );
@@ -262,7 +354,7 @@ class _RiskCard extends StatelessWidget {
                   ring(129, 8),
                   ring(163, -9),
                   ring(197, -26),
-                  Positioned(right: 20, top: cy - 52, child: Deer(size: 104, color: c.riskArt)),
+                  Positioned(right: 20, top: cy - 52, child: Deer(size: 104, color: p.art)),
                 ]);
               },
             ),
@@ -272,25 +364,37 @@ class _RiskCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  Glyph(GlyphName.warning, size: 17, color: c.amber),
-                  const SizedBox(width: 6),
+                Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                  // 丸い i などが端で欠けないよう、少し大きい枠の中央に置く
+                  SizedBox.square(
+                    dimension: 20,
+                    child: Center(child: Glyph(glyph, size: 18, color: accent)),
+                  ),
+                  const SizedBox(width: 5),
                   Text('今日の注意度',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.amber)),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: accent)),
+                  if (preset != null) ...[
+                    const SizedBox(width: 8),
+                    _PreviewBadge(color: accent),
+                  ],
                 ]),
                 const SizedBox(height: 4),
                 Row(children: [
-                  Text(label,
+                  Text(level.label,
                       style: TextStyle(
-                          fontSize: 31, height: 1.25, fontWeight: FontWeight.w700, color: c.amber)),
+                          fontSize: 31, height: 1.25, fontWeight: FontWeight.w700, color: accent)),
                   const SizedBox(width: 12),
-                  for (var i = 0; i < 3; i++) ...[
-                    Container(
+                  for (var i = 0; i < CautionLevel.values.length; i++) ...[
+                    AnimatedContainer(
+                      key: ValueKey('caution-bar-$i'),
+                      duration: const Duration(milliseconds: 300),
                       width: 20,
                       height: 6,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(3),
-                        color: i < level ? (i < 2 ? bars[i] : c.amber) : c.riskRing.withValues(alpha: 0.4),
+                        color: i < level.bars
+                            ? accent.withValues(alpha: i == level.bars - 1 ? 1 : 0.6)
+                            : p.ring.withValues(alpha: 0.4),
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -299,10 +403,24 @@ class _RiskCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 224),
-                  child: Text(
-                    '${now.month}月の事故は年平均の${weight.toStringAsFixed(1)}倍。'
-                    '日没前後は鹿が道路に出やすくなります',
-                    style: TextStyle(fontSize: 14, height: 1.6, color: c.riskText),
+                  // 3段階の説明文を同じ場所に重ねて置き、今の段階だけを見せる。
+                  // 高さはいちばん長い説明文で決まるので、段階を切り替えてもカードの高さが変わらない
+                  // （画面幅や文字サイズの設定で行数が変わっても揃う）。
+                  child: Stack(
+                    key: const ValueKey('caution-advice'),
+                    children: [
+                      for (final l in CautionLevel.values)
+                        Visibility(
+                          visible: l == level,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          child: Text(
+                            '${now.month}月の事故は年平均の${weight.toStringAsFixed(1)}倍。${advice(l)}',
+                            style: TextStyle(fontSize: 14, height: 1.6, color: p.text),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -311,7 +429,81 @@ class _RiskCard extends StatelessWidget {
         ],
       ),
     );
+
+    final semantics = '今日の注意度：${level.label}';
+    if (!weatherPreviewEnabled) return Semantics(label: semantics, child: card);
+    // 開発用：長押しで注意度のプレビューを順に切り替える（低 → 中 → 高 → 実際の判定）
+    return Semantics(
+      label: semantics,
+      child: GestureDetector(
+        onLongPress: () => monitor.cautionPreview.value = CautionLevel.next(monitor.cautionPreview.value),
+        child: card,
+      ),
+    );
   }
+}
+
+/// 注意度カードの配色。「中」は Figma デザインどおりのテーマ色（茶・アンバー）、
+/// 「低」は緑系、「高」は橙赤系にして、カード全体で段階を見分けられるようにする。
+class _CautionPalette {
+  const _CautionPalette({
+    required this.accent,
+    required this.border,
+    required this.gradient,
+    required this.ring,
+    required this.art,
+    required this.text,
+  });
+
+  final Color accent;
+  final Color border;
+  final List<Color> gradient;
+  final Color ring;
+  final Color art;
+  final Color text;
+
+  static _CautionPalette of(CautionLevel level, ShikaColors c, {required bool dark}) => switch ((level, dark)) {
+        (CautionLevel.medium, _) => _CautionPalette(
+            accent: c.amber,
+            border: c.riskBorder,
+            gradient: c.riskGradient,
+            ring: c.riskRing,
+            art: c.riskArt,
+            text: c.riskText,
+          ),
+        (CautionLevel.low, true) => const _CautionPalette(
+            accent: Color(0xFFB5DB8E),
+            border: Color(0xFF4F7A45),
+            gradient: [Color(0xFF1E3020), Color(0xFF213424), Color(0xFF2A4229)],
+            ring: Color(0xFF557F48),
+            art: Color(0xFF7FA868),
+            text: Color(0xFFD5EBC4),
+          ),
+        (CautionLevel.low, false) => const _CautionPalette(
+            accent: Color(0xFF4E7A2E),
+            border: Color(0xFF8DBB6C),
+            gradient: [Color(0xFFEEF7E4), Color(0xFFE3F0D5), Color(0xFFE3F0D5)],
+            ring: Color(0x8C9CC77C),
+            art: Color(0x8C6E9E4E),
+            text: Color(0xFF3D5F25),
+          ),
+        (CautionLevel.high, true) => const _CautionPalette(
+            accent: Color(0xFFFF9466),
+            border: Color(0xFF8F4433),
+            gradient: [Color(0xFF3F1F18), Color(0xFF43211A), Color(0xFF55271D)],
+            ring: Color(0xFF9A4A36),
+            art: Color(0xFFC8664A),
+            text: Color(0xFFF6D0C2),
+          ),
+        (CautionLevel.high, false) => const _CautionPalette(
+            accent: Color(0xFFB8441C),
+            border: Color(0xFFE07F5E),
+            gradient: [Color(0xFFFFE9E0), Color(0xFFFBDACD), Color(0xFFFBDACD)],
+            ring: Color(0x8CE8906F),
+            art: Color(0x8CD0603E),
+            text: Color(0xFF7E2E14),
+          ),
+      };
 }
 
 class _DistancePicker extends StatelessWidget {

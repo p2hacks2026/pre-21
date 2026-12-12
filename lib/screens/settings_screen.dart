@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/drive_monitor.dart';
 import '../services/settings_store.dart';
+import '../services/weather_preview.dart';
 import '../ui/glyphs.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -82,7 +83,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _s,
+      listenable: Listenable.merge([_s, widget.monitor.weatherPreview, widget.monitor.cautionPreview]),
       builder: (context, _) {
         final c = context.shika;
         final current = _s.notifyDistanceKm;
@@ -209,6 +210,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
+            if (weatherPreviewEnabled) ...[
+              const SizedBox(height: 28),
+              _WeatherPreviewPicker(preview: widget.monitor.weatherPreview),
+              const SizedBox(height: 28),
+              _CautionPreviewPicker(preview: widget.monitor.cautionPreview),
+            ],
             const SizedBox(height: 28),
             OutlinedCard(
               child: Column(children: [
@@ -437,4 +444,92 @@ class _LinkRow extends StatelessWidget {
           ]),
         ),
       );
+}
+
+/// 開発用：ホームの天気カードの見た目を、天気ごとに確かめる（#41）。リリースビルドでは出さない。
+class _WeatherPreviewPicker extends StatelessWidget {
+  const _WeatherPreviewPicker({required this.preview});
+
+  final ValueNotifier<WeatherPreset?> preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    final current = preview.value;
+    Widget chip(String label, WeatherPreset? value) => ChoiceChip(
+          label: Text(label),
+          selected: current == value,
+          showCheckmark: false,
+          onSelected: (_) => preview.value = value,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('開発用：天気の表示を試す', glyph: GlyphName.sun),
+        OutlinedCard(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              chip('実際の天気', null),
+              for (final p in WeatherPreset.values) chip(p.label, p),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+          child: Text(
+            'ホームの天気カードだけを切り替えます（危険度の判定には使いません）。'
+            'ホームの天気カードを長押ししても順に切り替わります。',
+            style: TextStyle(fontSize: 13, height: 1.65, color: c.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 開発用：ホームの「今日の注意度」カードの見た目を、段階ごとに確かめる。リリースビルドでは出さない。
+class _CautionPreviewPicker extends StatelessWidget {
+  const _CautionPreviewPicker({required this.preview});
+
+  final ValueNotifier<CautionLevel?> preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.shika;
+    final current = preview.value;
+    Widget chip(String label, CautionLevel? value) => ChoiceChip(
+          label: Text(label),
+          selected: current == value,
+          showCheckmark: false,
+          onSelected: (_) => preview.value = value,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('開発用：注意度の表示を試す', glyph: GlyphName.warning),
+        OutlinedCard(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              chip('実際の判定', null),
+              for (final l in CautionLevel.values) chip(l.label, l),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+          child: Text(
+            'ホームの「今日の注意度」カードだけを切り替えます（危険度の判定には使いません）。'
+            'ホームの注意度カードを長押ししても順に切り替わります。',
+            style: TextStyle(fontSize: 13, height: 1.65, color: c.muted),
+          ),
+        ),
+      ],
+    );
+  }
 }
