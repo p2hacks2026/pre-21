@@ -236,6 +236,7 @@ class WeatherIconPainter extends CustomPainter {
     required this.accent,
     required this.cloudFill,
     required this.cloudStroke,
+    this.strokeScale = 1,
   });
 
   final WeatherScene scene;
@@ -243,6 +244,9 @@ class WeatherIconPainter extends CustomPainter {
   final Color accent;
   final Color cloudFill;
   final Color cloudStroke;
+
+  /// 線の太さの倍率。小さく描いても線がはっきり見えるよう、走行画面では太くする。
+  final double strokeScale;
 
   static const size = Size(66, 52);
 
@@ -257,7 +261,7 @@ class WeatherIconPainter extends CustomPainter {
       Paint()
         ..color = cloudStroke
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
+        ..strokeWidth = 2.2 * strokeScale
         ..strokeJoin = StrokeJoin.round,
     );
   }
@@ -271,7 +275,7 @@ class WeatherIconPainter extends CustomPainter {
         const c = Offset(36, 26);
         final rays = Paint()
           ..color = accent
-          ..strokeWidth = 2.6
+          ..strokeWidth = 2.6 * strokeScale
           ..strokeCap = StrokeCap.round;
         canvas.save();
         canvas.translate(c.dx, c.dy);
@@ -307,7 +311,7 @@ class WeatherIconPainter extends CustomPainter {
       case WeatherScene.rain:
         final paint = Paint()
           ..color = accent
-          ..strokeWidth = 2.2
+          ..strokeWidth = 2.2 * strokeScale
           ..strokeCap = StrokeCap.round;
         for (var i = 0; i < 3; i++) {
           final p = (t * 4 + i / 3) % 1.0;
@@ -324,14 +328,14 @@ class WeatherIconPainter extends CustomPainter {
           final y = 36 + p * 11;
           _flake(canvas, Offset(x, y), 3.4, Paint()
             ..color = accent.withValues(alpha: 1 - p * 0.7)
-            ..strokeWidth = 1.5
+            ..strokeWidth = 1.5 * strokeScale
             ..strokeCap = StrokeCap.round);
         }
         _drawCloud(canvas, const Offset(5, 36), 28);
       case WeatherScene.fog:
         final paint = Paint()
           ..color = accent
-          ..strokeWidth = 3
+          ..strokeWidth = 3 * strokeScale
           ..strokeCap = StrokeCap.round;
         for (var i = 0; i < 4; i++) {
           final dx = 4 * _wave(t, 1, i / 4);
@@ -364,5 +368,6 @@ class WeatherIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(WeatherIconPainter old) =>
-      old.t != t || old.scene != scene || old.accent != accent || old.cloudFill != cloudFill;
+      old.t != t || old.scene != scene || old.accent != accent || old.cloudFill != cloudFill ||
+      old.strokeScale != strokeScale;
 }
