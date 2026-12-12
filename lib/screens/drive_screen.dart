@@ -29,7 +29,8 @@ class DriveScreen extends StatefulWidget {
 class _DriveScreenState extends State<DriveScreen> {
   /// 警告を大きく出しておく時間。過ぎたら小さくして地図を見やすくする。
   static const _expandedFor = Duration(milliseconds: 3600);
-  static const _followZoom = 13.0;
+  /// 現在地を追うときの標準の倍率。周りの道路や街区、危険区域の円が見分けられる、カーナビらしい近さにする。
+  static const _followZoom = 15.5;
 
   /// 横向きの、画面の端（SafeArea の内側）からの余白と、左の情報パネルと地図側の間隔。
   static const _landscapePad = 10.0;
@@ -42,6 +43,9 @@ class _DriveScreenState extends State<DriveScreen> {
   final _map = MapController();
   bool _mapReady = false;
   Position? _followed;
+
+  /// 現在地を標準の倍率で一度映したか。映したあとは、ピンチで変えた倍率を保ったまま追う。
+  bool _zoomedToFollow = false;
   Timer? _shrink;
   DateTime? _seenAlertAt;
 
@@ -67,7 +71,10 @@ class _DriveScreenState extends State<DriveScreen> {
     final p = m.position;
     if (_mapReady && p != null && !identical(p, _followed)) {
       _followed = p;
-      _map.move(LatLng(p.latitude, p.longitude), _map.camera.zoom, offset: _followOffset);
+      // 開いたときに現在地がまだ無く広域で出ていたら、最初の現在地で標準の倍率まで寄せる
+      final zoom = _zoomedToFollow ? _map.camera.zoom : _followZoom;
+      _zoomedToFollow = true;
+      _map.move(LatLng(p.latitude, p.longitude), zoom, offset: _followOffset);
     }
     if (m.lastAlertAt != _seenAlertAt) {
       _seenAlertAt = m.lastAlertAt;
@@ -126,7 +133,10 @@ class _DriveScreenState extends State<DriveScreen> {
                   onMapReady: () {
                     _mapReady = true;
                     final p = m.position;
-                    if (p != null) _map.move(LatLng(p.latitude, p.longitude), _followZoom, offset: _followOffset);
+                    if (p != null) {
+                      _zoomedToFollow = true;
+                      _map.move(LatLng(p.latitude, p.longitude), _followZoom, offset: _followOffset);
+                    }
                   },
                 ),
                 children: [
