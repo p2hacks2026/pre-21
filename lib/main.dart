@@ -120,13 +120,14 @@ class _HomeShellState extends State<HomeShell> {
         return Scaffold(
           appBar: AppBar(
             toolbarHeight: landscape ? 48 : 62,
-            titleSpacing: landscape ? 16 : 20,
-            title: const Row(children: [
-              BrandMark(),
-              SizedBox(width: 10),
-              Text('しかどこ',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.8)),
-            ]),
+            centerTitle: true,
+            // ヘッダーはロゴの文字画像だけを中央に置く。黒い文字なのでダークでは前景色で塗る
+            title: Image.asset(
+              'assets/images/logo_text.png',
+              height: landscape ? 24 : 30,
+              color: Theme.of(context).appBarTheme.foregroundColor ?? Theme.of(context).colorScheme.onSurface,
+              semanticLabel: 'しかどこ',
+            ),
           ),
           // 横向きでは端末のナビゲーションバーが左右に出るので、その分を避ける（#48）。
           // マップは地図を端まで敷き、重ねるパネルだけを画面内の SafeArea で避ける。

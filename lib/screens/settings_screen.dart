@@ -89,7 +89,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() {
       _customSelected = false;
       _customError = null;
-      _distanceOpen = false;
     });
     _s.setNotifyDistanceKm(km);
   }
@@ -115,7 +114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return ListView(
           padding: EdgeInsets.fromLTRB(side, 23, side, 18),
           children: [
-            const PageTitle('設定', subtitle: '表示と通知を変更できます'),
+            const PageTitle('設定'),
             const SizedBox(height: 24),
             const SectionTitle('表示モード', glyph: GlyphName.appearance),
             OutlinedCard(
@@ -190,10 +189,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     first: false,
                     selected: _s.alertIntervalMin == min,
                     title: _intervalTitle(min),
-                    onTap: () {
-                      setState(() => _intervalOpen = false);
-                      _s.setAlertIntervalMin(min);
-                    },
+                    onTap: () => _s.setAlertIntervalMin(min),
                   ),
               ],
             ),
@@ -209,7 +205,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             OutlinedCard(
               child: _SwitchRow(
                 title: '危険区間を抜けたら知らせる',
-                description: '音は鳴らさず、通知だけを出します',
                 value: _s.notifyOnExit,
                 onChanged: _s.setNotifyOnExit,
               ),
@@ -220,9 +215,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(children: [
                 _SwitchRow(
                   title: '通知音を鳴らす',
-                  description: _s.notifySound
-                      ? '危険区域に近づくと、音と距離の読み上げ、バイブレーションで知らせます'
-                      : '音も読み上げもせず、通知とバイブレーションだけを出します',
                   value: _s.notifySound,
                   onChanged: _s.setNotifySound,
                 ),
@@ -430,13 +422,11 @@ class _SoundStatusRow extends StatelessWidget {
 class _SwitchRow extends StatelessWidget {
   const _SwitchRow({
     required this.title,
-    required this.description,
     required this.value,
     required this.onChanged,
   });
 
   final String title;
-  final String description;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -447,18 +437,11 @@ class _SwitchRow extends StatelessWidget {
       child: InkWell(
         onTap: () => onChanged(!value),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 72),
+          constraints: const BoxConstraints(minHeight: 60),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(children: [
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(description, style: TextStyle(fontSize: 13, color: c.muted)),
-                ],
-              ),
+              child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             ),
             Switch(value: value, onChanged: onChanged, activeTrackColor: c.lime),
           ]),
