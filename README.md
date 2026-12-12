@@ -132,6 +132,7 @@
 - Edge Impulse SDK（FOMO による物体検出）
 - SPRESENSE Arduino ライブラリ（Camera・GNSS・MP）、GS2200（Wi-Fi）
 - FastAPI、SQLAlchemy、Uvicorn（サーバー）
+- PostgreSQL、psycopg（サーバーのデータベース）
 
 ### その他開発に使用したツール・サービス
 
