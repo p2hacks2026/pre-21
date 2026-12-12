@@ -60,7 +60,7 @@ class WeatherService {
   }
 
   /// 降水量を観測している最寄りの観測所を基準にし、
-  /// その観測所に無い要素（気温・視程）は近くの別の観測所から補う。
+  /// その観測所に無い要素（気温・視程・日照）は近くの別の観測所から補う。
   static WeatherSnapshot pickNearest(
     List<AmedasStation> stations,
     Map<String, dynamic> map,
@@ -93,6 +93,7 @@ class WeatherService {
     final precip = nearestWith('precipitation1h', maxStationKm);
     final temp = nearestWith('temp', maxStationKm);
     final vis = nearestWith('visibility', maxVisibilityStationKm);
+    final sun = nearestWith('sun1h', maxStationKm);
     final base = precip ?? temp;
     if (base == null) {
       throw const WeatherUnavailable('近くに観測値のあるアメダス観測所がありません');
@@ -104,6 +105,7 @@ class WeatherService {
       tempC: temp?.$3,
       precip1hMm: precip?.$3,
       visibilityM: vis?.$3,
+      sunshine1hH: sun?.$3,
     );
   }
 }
