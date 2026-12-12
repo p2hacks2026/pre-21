@@ -52,12 +52,14 @@ score = 1台あたりの衝突しやすさ（道内国道平均に対する倍�
 `assets/data/zones.json` は次のスクリプトで作る。元データの CSV は `data/raw/` に置く（ロードキルデータは再配布できないため Git には含めない。センサスは下記 URL から取得する）。
 
 ```sh
-python3 tools/build_zones.py data/raw/20261112_発生状況_北海道.csv --census data/raw/kasyo01.csv
+python3 tools/build_zones.py data/raw/20261112_発生状況_北海道.csv --census data/raw/kasyo01.csv --road-length data/road_length_n13.json
 ```
 
 - ロードキルデータ：国交省提供（北海道、2019〜2024年、CP932）。動物種に「シカ」を含み、道路種別が「一般国道」の行を使う
 - 交通量：令和3年度 道路交通センサス 一般交通量調査 箇所別基本表（北海道）`https://www.mlit.go.jp/road/census/r3/data/csv/kasyo01.csv`。ロードキル側の `交通調査基本区間番号`（11桁）とセンサスの区間番号（先頭の0が落ちた10桁）で結合する
-- 区域には、区域内で件数の最も多い区間の交通量を付ける。区域内の道路延長は1kmとみなしている
+- 区域には、区域内で件数の最も多い区間の交通量を付ける
+- 区域内の道路延長は `data/road_length_n13.json`（国土数値情報「道路中心線」N13 2024年版の国道・通常部の線を約1kmのマスで切って測った長さ、CC BY 4.0）を使い、0.2〜1.5kmの範囲に収める（#12）。上限は、別の国道の並走や上下線が別の線になっている所で、1区間分の交通量に対して長さだけ足し込まれるのを防ぐため。N13 の国道の総延長 7,082km はセンサスの一般国道の区間延長の合計 6,785km より4％長い
+- `data/road_length_n13.json` は N13 の GeoJSON（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N13-2024.html 、北海道の1次メッシュ37ファイル）から作った：`python3 tools/road_length.py N13-24_*.geojson --field N13_003 --require N13_002=1 --exclude N13_004=5 -o data/road_length_n13.json`（道路分類=国道、種別=通常部、建設中を除く）
 - 道内国道平均（19.8件/1億台キロ）は、件数0の区間も含めたセンサスの全一般国道区間で計算する
 
 ### 評価式の検証（バックテスト）
@@ -75,6 +77,7 @@ python3 -m unittest discover -s tools   # 物差しの確認（架空データ�
 
 - ロードキル：国土交通省 提供の国道ロードキルデータ（北海道内、2019〜2024年）
 - 交通量：国土交通省 令和3年度 全国道路・街路交通情勢調査 一般交通量調査 箇所別基本表
+- 道路の長さ：「国土数値情報（道路中心線データ）」（国土交通省）を加工して作成（CC BY 4.0）
 - 気象：気象庁ホームページ（アメダス）
 - 地図：© OpenStreetMap contributors
 
