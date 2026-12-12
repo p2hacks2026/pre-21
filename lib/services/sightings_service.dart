@@ -30,7 +30,7 @@ class Sightings {
   final DateTime fetchedAt;
 }
 
-/// 道路わきや車のカメラ（hardware/）が見つけたシカを、サーバー（shikadoko-backend）の
+/// 車のダッシュボードのカメラ（hardware/）が見つけたシカを、サーバー（shikadoko-backend）の
 /// 公開 API（GET /api/public/sightings）から取る。API キーは要らない。
 ///
 /// サーバーは、カメラの ID・画像・正確な時刻と位置を返さず、位置を約1kmのマスの中心に丸めて返す。
