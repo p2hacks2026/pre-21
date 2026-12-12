@@ -40,6 +40,15 @@ const killBins = <(int, String, Color)>[
   (20, '20件以上', Color(0xFF0E3D7E)),
 ];
 
+/// カメラで見つけたシカのヒートマップの色（少ない→多い）。危険度・事故件数と混同しないよう紫の濃淡にする。
+const cameraColors = <Color>[
+  Color(0xFFD7BDF2),
+  Color(0xFFB88BE8),
+  Color(0xFF955CD8),
+  Color(0xFF7135BA),
+  Color(0xFF4B1D86),
+];
+
 Color killColor(int kills) {
   var color = killBins.first.$3;
   for (final (from, _, c) in killBins) {
