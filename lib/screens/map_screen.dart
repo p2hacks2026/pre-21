@@ -363,7 +363,6 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _riskLegend({required bool compact}) {
-    final muted = context.shika.muted;
     final items = [
       for (final (l, size) in const [
         (RiskLevel.medium, 8.0),
@@ -381,7 +380,6 @@ class _MapScreenState extends State<MapScreen> {
         children: [
           const Text('危険度', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           ...items,
-          Text(RiskEngine.alertRuleLabel, style: TextStyle(fontSize: 11, color: muted)),
         ],
       );
     }
@@ -397,18 +395,13 @@ class _MapScreenState extends State<MapScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             ...items,
-            Text(RiskEngine.alertRuleLabel, style: TextStyle(fontSize: 12, color: muted)),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(_detail ? '区域をタップすると内訳を表示' : '拡大すると区域ごとに表示',
-            style: TextStyle(fontSize: 12, color: muted)),
       ],
     );
   }
 
   Widget _killLegend({required bool compact}) {
-    final muted = context.shika.muted;
     final scaleFont = compact ? 12.0 : 14.0;
     final scale = _detail
         ? Wrap(
@@ -449,11 +442,6 @@ class _MapScreenState extends State<MapScreen> {
         const Text('衝突件数', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         scale,
-        const SizedBox(height: 4),
-        Text(
-          _detail ? '約1km四方の区域ごとの件数' : '表示中の範囲で比べた多さ。拡大すると区域ごとの件数を表示',
-          style: TextStyle(fontSize: 12, color: muted),
-        ),
       ],
     );
   }
@@ -470,7 +458,7 @@ class _MapScreenState extends State<MapScreen> {
     } else if (s == null || s.cells.isEmpty) {
       status = 'まだ検出がありません';
     } else {
-      status = '計${s.total}頭・${s.cells.length}か所。カメラの ID や正確な位置は表示しません';
+      status = '';
     }
     final scale = Row(children: [
       Text('少ない', style: TextStyle(fontSize: scaleFont)),
@@ -511,10 +499,6 @@ class _MapScreenState extends State<MapScreen> {
                 )
               : Text(status, style: TextStyle(fontSize: 11, color: muted)),
         ),
-        if (hasData) ...[
-          const SizedBox(width: 8),
-          Text('計${s.total}頭・${s.cells.length}か所', style: TextStyle(fontSize: 11, color: muted)),
-        ],
         ?retry,
       ]);
     }
@@ -525,11 +509,13 @@ class _MapScreenState extends State<MapScreen> {
         const Text('カメラで見つけたシカの数', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         scale,
-        const SizedBox(height: 4),
-        Row(children: [
-          Expanded(child: Text(status, style: TextStyle(fontSize: 12, color: muted))),
-          ?retry,
-        ]),
+        if (status.isNotEmpty || retry != null) ...[
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(child: Text(status, style: TextStyle(fontSize: 12, color: muted))),
+            ?retry,
+          ]),
+        ],
       ],
     );
   }
