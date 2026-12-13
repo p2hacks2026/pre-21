@@ -78,7 +78,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(calls, 1);
-    expect(find.textContaining('計5頭・2か所'), findsOneWidget);
+    // 凡例の下の灰色の補足（合計の頭数など）は出さない
+    expect(find.textContaining('計5頭'), findsNothing);
     expect(find.textContaining('カメラで見つけたシカ（直近90日'), findsOneWidget);
   });
 
@@ -116,10 +117,13 @@ void main() {
       await tester.tap(find.text('カメラ'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(
-        find.textContaining(ok ? '計3頭・1か所' : 'データを取得できませんでした'),
-        findsOneWidget,
-      );
+      if (ok) {
+        // 読めたときは目盛りだけを出し、合計の頭数などの補足は出さない
+        expect(find.text('カメラで見つけたシカの数'), findsOneWidget);
+        expect(find.textContaining('計3頭'), findsNothing);
+      } else {
+        expect(find.text('データを取得できませんでした'), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     }
