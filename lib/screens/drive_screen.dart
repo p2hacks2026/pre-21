@@ -303,9 +303,27 @@ class _DistancePanel extends StatelessWidget {
         if (monitor.nearbyKills != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              nearbyKillsText(monitor.nearbyKills!, monitor.data.period),
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.muted),
+            // 数字だけを大きく太くして、走りながらでもひと目で件数がわかるようにする
+            child: Text.rich(
+              TextSpan(
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.muted),
+                children: [
+                  TextSpan(text: '周囲${(DriveMonitor.nearbyRadiusM / 1000).round()}kmのシカの事故 '),
+                  TextSpan(
+                    text: '${monitor.nearbyKills}',
+                    style: TextStyle(fontSize: 30, height: 1.1, fontWeight: FontWeight.w800, color: c.ink),
+                  ),
+                  TextSpan(
+                    text: '件',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.ink),
+                  ),
+                  TextSpan(
+                    text: '（${monitor.data.period.replaceAll('-', '〜')}年）',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+              semanticsLabel: nearbyKillsText(monitor.nearbyKills!, monitor.data.period),
             ),
           ),
         if (monitor.weatherError != null)
